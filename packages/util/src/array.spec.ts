@@ -12,6 +12,44 @@ import {
   filterDuplicatesRight
 } from './array';
 
+const falsyDuplicateCases: {
+  name: string;
+  input: unknown[];
+  expectedLeft: unknown[];
+  expectedRight: unknown[];
+}[] = [
+  {
+    name: 'zero',
+    input: [0, 1, 0, 2, 0],
+    expectedLeft: [0, 1, 2],
+    expectedRight: [1, 2, 0]
+  },
+  {
+    name: 'false',
+    input: [false, 1, false, 2, false],
+    expectedLeft: [false, 1, 2],
+    expectedRight: [1, 2, false]
+  },
+  {
+    name: 'empty string',
+    input: ['', 1, '', 2, ''],
+    expectedLeft: ['', 1, 2],
+    expectedRight: [1, 2, '']
+  },
+  {
+    name: 'undefined',
+    input: [undefined, 1, undefined, 2, undefined],
+    expectedLeft: [undefined, 1, 2],
+    expectedRight: [1, 2, undefined]
+  },
+  {
+    name: 'null',
+    input: [null, 1, null, 2, null],
+    expectedLeft: [null, 1, 2],
+    expectedRight: [1, 2, null]
+  }
+];
+
 describe('array', () => {
   describe('flat', () => {
     it('flattens a nested array of numbers', () => {
@@ -182,6 +220,29 @@ describe('filterDuplicates', () => {
       )
     ).toEqual([{ a: 1, b: 1 }, { a: 2 }, { a: 4 }]);
   });
+
+  it.each(falsyDuplicateCases)(
+    'removes repeated $name values using the default comparator',
+    ({ input, expectedLeft }) => {
+      expect(filterDuplicates([...input])).toStrictEqual(expectedLeft);
+    }
+  );
+
+  it('keeps distinct falsy values', () => {
+    expect(filterDuplicates([0, false, '', undefined, null])).toStrictEqual([
+      0,
+      false,
+      '',
+      undefined,
+      null
+    ]);
+  });
+
+  it('uses a custom comparator when the earlier match is zero', () => {
+    expect(
+      filterDuplicates([0, 2, 1, 3], (left, right) => left % 2 === right % 2)
+    ).toStrictEqual([0, 1]);
+  });
 });
 
 describe('filterDuplicatesRight', () => {
@@ -200,5 +261,27 @@ describe('filterDuplicatesRight', () => {
         (left, right) => left.a === right.a
       )
     ).toEqual([{ a: 2 }, { a: 1, b: 2 }, { a: 4 }]);
+  });
+
+  it.each(falsyDuplicateCases)(
+    'removes repeated $name values using the default comparator',
+    ({ input, expectedRight }) => {
+      expect(filterDuplicatesRight([...input])).toStrictEqual(expectedRight);
+    }
+  );
+
+  it('keeps distinct falsy values', () => {
+    expect(
+      filterDuplicatesRight([0, false, '', undefined, null])
+    ).toStrictEqual([0, false, '', undefined, null]);
+  });
+
+  it('uses a custom comparator when the last match is zero', () => {
+    expect(
+      filterDuplicatesRight(
+        [2, 0, 3, 1],
+        (left, right) => left % 2 === right % 2
+      )
+    ).toStrictEqual([0, 1]);
   });
 });

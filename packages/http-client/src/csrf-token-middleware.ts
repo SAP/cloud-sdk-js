@@ -1,7 +1,6 @@
 import { URL } from 'url';
 import {
   createLogger,
-  ErrorWithCause,
   first,
   flatten,
   isValidUrl,
@@ -142,13 +141,22 @@ async function makeCsrfRequest(
     if (isAxiosError(error) && findCsrfHeader(error.response?.headers)) {
       return findCsrfHeader(error.response?.headers);
     }
+    // Do not log the error itself: an axios error contains the request config, including authorization headers.
     logger.warn(
-      new ErrorWithCause(
-        `Failed to get CSRF token from  URL: ${requestConfig.url}.`,
-        error as Error
-      )
+      `Failed to get CSRF token with ${requestConfig.method.toUpperCase()} request to URL: ${removeQuery(requestConfig.url)}. ${getFailureReason(error)}`
     );
   }
+}
+
+function removeQuery(url: string | undefined): string | undefined {
+  return url?.split('?')[0];
+}
+
+function getFailureReason(error: unknown): string {
+  if (isAxiosError(error) && error.response) {
+    return `Response status: ${error.response.status}.`;
+  }
+  return `Error: ${(error as Error)?.message}`;
 }
 
 function findCsrfHeader(

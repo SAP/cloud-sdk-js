@@ -149,7 +149,7 @@ export function filterDuplicates<T>(
 ): T[] {
   return arr.filter(
     (item, index) =>
-      !arr.slice(0, index).find(filteredItem => comparator(item, filteredItem))
+      !arr.slice(0, index).some(filteredItem => comparator(item, filteredItem))
   );
 }
 

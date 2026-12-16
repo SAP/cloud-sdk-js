@@ -271,6 +271,57 @@ describe('CSRF middleware', () => {
     );
   });
 
+  it('does not log request headers or query parameters if the CSRF token request fails', async () => {
+    nock(host).head(/.*/).times(2).reply(500, {});
+    nock(host).post(/.*/).reply(200, {});
+    const logger = createLogger('csrf-middleware');
+    const warnSpy = jest.spyOn(logger, 'warn');
+    await executeHttpRequest(
+      {
+        url: host,
+        authentication: 'BasicAuthentication',
+        username: 'user',
+        password: 'secretPassword'
+      },
+      {
+        method: 'POST',
+        url: 'some/path?$filter=secretFilter',
+        headers: { 'proxy-authorization': 'Bearer secretProxyToken' }
+      }
+    );
+
+    expect(warnSpy).toHaveBeenCalledTimes(2);
+    expect(warnSpy).toHaveBeenCalledWith(
+      'Failed to get CSRF token with HEAD request to URL: some/path. Response status: 500.'
+    );
+    const loggedArgs = warnSpy.mock.calls.flat();
+    loggedArgs.forEach(arg => {
+      expect(typeof arg).toBe('string');
+      expect(arg).not.toMatch(/secret|authorization/i);
+    });
+  });
+
+  it('logs the error message if the CSRF token request fails without a response', async () => {
+    nock(host).head('/some/path/').delay(1000).reply(200, {});
+    nock(host).head('/some/path').delay(1000).reply(200, {});
+    nock(host).post('/some/path').reply(200, {});
+    const logger = createLogger('csrf-middleware');
+    const warnSpy = jest.spyOn(logger, 'warn');
+    await executeHttpRequest(
+      { url: host },
+      {
+        method: 'POST',
+        url: 'some/path',
+        middleware: [csrf({ middleware: [timeout(500)] })]
+      },
+      { fetchCsrfToken: false }
+    );
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      'Failed to get CSRF token with HEAD request to URL: some/path. Error: Request to URL: http://example.com ran into a timeout after 500ms.'
+    );
+  });
+
   it('does not log a warning when the CSRF token URL has the same host as the request URL', async () => {
     nock(host).head('/alternative/path').reply(200, {}, csrfResponseHeaders);
     nock(host).post('/some/path').reply(200, {});

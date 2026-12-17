@@ -15,11 +15,20 @@ jobs:
       - id: app-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          client-id: ${{ secrets.SAP_CLOUD_SDK_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.SAP_CLOUD_SDK_BOT_PRIVATE_KEY }}
+          app-id: ${{ secrets.CLOUD_SDK_BOT_APP_ID }}
+          private-key: ${{ secrets.CLOUD_SDK_BOT_PRIVATE_KEY }}
           owner: SAP
           repositories: cloud-sdk-js
           permission-contents: write
+      - name: Get bot identity
+        id: bot-identity
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          echo "name=${APP_SLUG}[bot]" >> "$GITHUB_OUTPUT"
+          echo "email=${user_id}+${APP_SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
       - uses: $/.github/actions/setup
         with:
           ref: ${{ github.event.pull_request.head.ref }}
@@ -29,8 +38,8 @@ jobs:
         run: pnpm run lint:fix
       - name: Commit Changes if needed
         env:
-          BOT_EMAIL: ${{ vars.SAP_CLOUD_SDK_BOT_EMAIL }}
-          BOT_NAME: ${{ vars.SAP_CLOUD_SDK_BOT_NAME }}
+          BOT_EMAIL: ${{ steps.bot-identity.outputs.email }}
+          BOT_NAME: ${{ steps.bot-identity.outputs.name }}
         run: |
           diff=`git diff`
           if [ ! -z "$diff" ]; then

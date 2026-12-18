@@ -1339,7 +1339,7 @@
           "type" : "PositiveIntegerFeature",
           "name" : "Number of commits in the last three months"
         },
-        "number" : 64,
+        "number" : 62,
         "explanation" : [ ]
       }, {
         "type" : "IntegerValue",
@@ -1350,7 +1350,7 @@
         "number" : 2,
         "explanation" : [ ]
       } ],
-      "explanation" : [ "64 commits in the last 3 months results to 9.85 points", "2 contributors increase the score value from 9.85 to 10.34" ],
+      "explanation" : [ "62 commits in the last 3 months results to 9.54 points", "2 contributors increase the score value from 9.54 to 10.02" ],
       "isUnknown" : false,
       "isNotApplicable" : false,
       "feature" : {

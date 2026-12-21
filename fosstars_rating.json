@@ -244,7 +244,7 @@
         }
       }
     },
-    "value" : 6.769691514159599,
+    "value" : 6.7525065714427415,
     "weight" : 1.0,
     "confidence" : 9.645390070921986,
     "usedValues" : [ {
@@ -1330,7 +1330,7 @@
         "type" : "ProjectActivityScore",
         "name" : "Open-source project activity score"
       },
-      "value" : 8.884615384615385,
+      "value" : 8.723076923076924,
       "weight" : 0.5,
       "confidence" : 10.0,
       "usedValues" : [ {
@@ -1339,7 +1339,7 @@
           "type" : "PositiveIntegerFeature",
           "name" : "Number of commits in the last three months"
         },
-        "number" : 55,
+        "number" : 54,
         "explanation" : [ ]
       }, {
         "type" : "IntegerValue",
@@ -1350,7 +1350,7 @@
         "number" : 2,
         "explanation" : [ ]
       } ],
-      "explanation" : [ "55 commits in the last 3 months results to 8.46 points", "2 contributors increase the score value from 8.46 to 8.88" ],
+      "explanation" : [ "54 commits in the last 3 months results to 8.31 points", "2 contributors increase the score value from 8.31 to 8.72" ],
       "isUnknown" : false,
       "isNotApplicable" : false,
       "feature" : {

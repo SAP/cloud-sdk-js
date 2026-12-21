@@ -1,0 +1,19 @@
+---
+'@sap-cloud-sdk/http-client': major
+---
+
+[Fixed Issue] Reject requests whose effective origin differs from the destination's origin to
+prevent request URL overrides from exposing destination credentials or forwarded user JWTs.
+Validation accounts for Axios URL resolution and middleware changes, including default CSRF token
+fetching. Relative paths and same-origin absolute URLs or `baseURL` overrides remain supported.
+
+**Breaking change:** `executeHttpRequest()` and `executeHttpRequestWithOrigin()` now reject
+cross-origin `url` and `baseURL` overrides, including overrides made through middleware. Origin
+comparison includes the scheme, hostname, and effective port. Calls that previously used these
+overrides to reach another server will fail instead of forwarding destination credentials.
+
+**Migration:** configure a destination for the intended server with its appropriate authentication,
+and pass the request path to that destination. Do not reuse the original server's credentials for
+an unrelated host. Same-origin endpoint customization does not require this migration.
+
+Explicit custom CSRF token endpoints and redirect handling are unchanged by this fix.

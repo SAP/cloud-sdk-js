@@ -23,6 +23,7 @@ import axios from 'axios';
 import { isHttpRequestConfigWithOrigin } from './http-client-types';
 import { mergeOptionsWithPriority } from './http-request-config';
 import { csrf } from './csrf-token-middleware';
+import { assertSameOrigin } from './request-origin';
 import type { AxiosRequestConfig } from 'axios';
 import type {
   DestinationHttpRequestConfig,
@@ -98,6 +99,8 @@ export function execute(executeFn: ExecuteHttpRequestFn<HttpResponse>) {
       destination.jwt
     );
 
+    assertSameOrigin(request, resolvedDestination.url);
+
     if (options?.fetchCsrfToken) {
       requestConfig.middleware = [...(requestConfig.middleware || []), csrf()];
     }
@@ -105,6 +108,8 @@ export function execute(executeFn: ExecuteHttpRequestFn<HttpResponse>) {
     return executeWithMiddleware(requestConfig.middleware, {
       fnArgument: request,
       fn: (req: HttpRequestConfig) => {
+        // Middleware may change the URL after the initial origin check.
+        assertSameOrigin(req, resolvedDestination.url);
         logRequestInformation(request);
         return executeFn(req as HttpRequest);
       },

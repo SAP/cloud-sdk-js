@@ -857,7 +857,6 @@ sap-client:001`);
 
       const httpsAgentOption = { ca: 'CA' };
       const config: HttpRequestConfig = {
-        baseURL: 'https://www.example.com',
         url: 'api',
         method: 'post',
         httpsAgent: new https.Agent(httpsAgentOption)
@@ -1134,6 +1133,162 @@ sap-client:001`);
     });
   });
 
+  describe.each([
+    { name: 'executeHttpRequest', executeRequest: executeHttpRequest },
+    {
+      name: 'executeHttpRequestWithOrigin',
+      executeRequest: executeHttpRequestWithOrigin
+    }
+  ])('$name origin validation', ({ executeRequest }) => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+      nock.cleanAll();
+    });
+
+    describe.each([
+      {
+        scenario: 'changes the URL to another origin',
+        config: { url: 'https://attacker.example.com/api/entity' }
+      },
+      {
+        scenario: 'changes the baseURL to another origin',
+        config: { baseURL: 'https://attacker.example.com' }
+      }
+    ])('when middleware $scenario', ({ config }) => {
+      it.each(['get', 'post'] as const)(
+        'rejects the %s request before any HTTP request is sent',
+        async method => {
+          const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({
+            headers: { 'x-csrf-token': 'dummy-token' }
+          });
+          const changeOriginMiddleware: HttpMiddleware = options => request =>
+            options.fn({ ...request, ...config });
+
+          await expect(
+            executeRequest(httpsDestination, {
+              method,
+              url: '/api/entity',
+              middleware: [changeOriginMiddleware]
+            })
+          ).rejects.toThrow(
+            'Request origin must match the destination origin.'
+          );
+
+          expect(requestSpy).not.toHaveBeenCalled();
+        }
+      );
+    });
+
+    it.each([
+      {
+        scenario: 'an absolute URL with a different host',
+        config: { url: 'https://attacker.example.com/api/entity' }
+      },
+      {
+        scenario: 'a baseURL override with a different host',
+        config: {
+          baseURL: 'https://attacker.example.com',
+          url: '/api/entity'
+        }
+      },
+      {
+        scenario: 'an absolute URL with a different scheme',
+        config: { url: 'http://example.com/api/entity' }
+      },
+      {
+        scenario: 'an absolute URL with a different port',
+        config: { url: 'https://example.com:8443/api/entity' }
+      },
+      {
+        scenario: 'a baseURL override with a different scheme',
+        config: { baseURL: 'http://example.com', url: '/api/entity' }
+      },
+      {
+        scenario: 'a baseURL override with a different port',
+        config: {
+          baseURL: 'https://example.com:8443',
+          url: '/api/entity'
+        }
+      },
+      {
+        scenario: 'a cross-origin baseURL when absolute URLs are appended',
+        config: {
+          baseURL: 'https://attacker.example.com',
+          url: 'https://example.com/api/entity',
+          allowAbsoluteUrls: false
+        }
+      }
+    ])('rejects $scenario before sending the request', async ({ config }) => {
+      const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
+
+      await expect(
+        executeRequest(httpsDestination, { method: 'get', ...config })
+      ).rejects.toThrow('Request origin must match the destination origin.');
+
+      expect(requestSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        scenario: 'a relative URL',
+        config: { url: '/api/entity' },
+        expectedPath: '/api/entity'
+      },
+      {
+        scenario: 'a same-origin absolute URL',
+        config: { url: 'https://example.com/api/entity' },
+        expectedPath: '/api/entity'
+      },
+      {
+        scenario: 'a same-origin baseURL with a different path',
+        config: { baseURL: 'https://example.com/v2', url: '/orders' },
+        expectedPath: '/v2/orders'
+      },
+      {
+        scenario: 'an absolute URL using the default HTTPS port explicitly',
+        config: { url: 'https://example.com:443/api/entity' },
+        expectedPath: '/api/entity'
+      },
+      {
+        scenario:
+          'a same-origin absolute URL overriding a cross-origin baseURL',
+        config: {
+          baseURL: 'https://attacker.example.com',
+          url: 'https://example.com/api/entity'
+        },
+        expectedPath: '/api/entity'
+      },
+      {
+        scenario:
+          'an alternate absolute URL appended to the destination baseURL',
+        config: {
+          url: 'https://attacker.example.com/api/entity',
+          allowAbsoluteUrls: false
+        },
+        expectedPath: '/https://attacker.example.com/api/entity'
+      }
+    ])(
+      'preserves destination authentication for $scenario',
+      async ({ config, expectedPath }) => {
+        const scope = nock(httpsDestination.url, {
+          reqheaders: {
+            authorization: 'Basic VVNFUk5BTUU6UEFTU1dPUkQ='
+          }
+        })
+          .get(expectedPath)
+          .reply(200, { result: 'ok' });
+
+        const response = await executeRequest(httpsDestination, {
+          method: 'get',
+          ...config
+        });
+
+        expect(response.data).toEqual({ result: 'ok' });
+        expect(scope.isDone()).toBe(true);
+      }
+    );
+  });
+
   describe('executeHttpRequestWithOrigin', () => {
     afterEach(() => {
       jest.restoreAllMocks();
@@ -1179,8 +1334,8 @@ If the parameters from multiple origins use the same key, the priority is 1. Cus
       );
     });
 
-    it('also works also in more complex cases', async () => {
-      nock('https://custom.example.com', {
+    it('supports same-origin baseURL overrides with custom headers and data', async () => {
+      nock('https://example.com', {
         reqheaders: {
           'content-type': 'application/json',
           accept: 'application/json',
@@ -1189,7 +1344,7 @@ If the parameters from multiple origins use the same key, the priority is 1. Cus
           'sap-client': '001'
         }
       })
-        .post('/api/entity', {
+        .post('/v2/api/entity', {
           a: 1,
           b: 2,
           c: 3
@@ -1197,7 +1352,7 @@ If the parameters from multiple origins use the same key, the priority is 1. Cus
         .reply(200);
 
       const config: HttpRequestConfigWithOrigin = {
-        baseURL: 'https://custom.example.com',
+        baseURL: 'https://example.com/v2',
         method: 'POST',
         url: '/api/entity',
         headers: {

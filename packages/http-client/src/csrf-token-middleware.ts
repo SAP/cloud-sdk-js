@@ -11,6 +11,7 @@ import {
 } from '@sap-cloud-sdk/util';
 import axios, { isAxiosError } from 'axios';
 import { executeWithMiddleware } from '@sap-cloud-sdk/resilience/internal';
+import { assertSameOrigin, RequestOriginError } from './request-origin';
 import type {
   HttpMiddleware,
   HttpMiddlewareContext,
@@ -131,14 +132,27 @@ async function makeCsrfRequest(
   requestConfig: HttpRequestConfig,
   options: CsrfMiddlewareOptions & { context: HttpMiddlewareContext }
 ): Promise<CsrfHeaderWithCookie | undefined> {
+  if (!options.url) {
+    assertSameOrigin(requestConfig, options.context.uri);
+  }
+
   try {
     const response = await executeWithMiddleware(options.middleware, {
-      fn: axios.request,
+      fn: request => {
+        // Default CSRF fetching must not bypass the origin policy through middleware.
+        if (!options.url) {
+          assertSameOrigin(request, options.context.uri);
+        }
+        return axios.request(request);
+      },
       fnArgument: requestConfig,
       context: options.context
     });
     return findCsrfHeader(response.headers);
   } catch (error) {
+    if (error instanceof RequestOriginError) {
+      throw error;
+    }
     if (isAxiosError(error) && findCsrfHeader(error.response?.headers)) {
       return findCsrfHeader(error.response?.headers);
     }

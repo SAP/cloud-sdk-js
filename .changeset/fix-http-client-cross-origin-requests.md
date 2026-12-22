@@ -4,11 +4,12 @@
 
 [Fixed Issue] Reject requests whose effective origin differs from the destination's origin to
 prevent request URL overrides from exposing destination credentials or forwarded user JWTs.
-Validation accounts for Axios URL resolution and middleware changes, including default CSRF token
-fetching. Relative paths and same-origin absolute URLs or `baseURL` overrides remain supported.
+Validation accounts for Axios URL resolution and middleware changes, including default and custom
+CSRF token fetching. Relative paths and same-origin absolute URLs or `baseURL` overrides remain supported.
 
 **Breaking change:** `executeHttpRequest()` and `executeHttpRequestWithOrigin()` now reject
-cross-origin `url` and `baseURL` overrides, including overrides made through middleware. Origin
+cross-origin `url` and `baseURL` overrides, including overrides made through middleware.
+Cross-origin custom endpoints configured with `csrf({ url })` are also rejected. Origin
 comparison includes the scheme, hostname, and effective port. Calls that previously used these
 overrides to reach another server will fail instead of forwarding destination credentials.
 
@@ -16,4 +17,8 @@ overrides to reach another server will fail instead of forwarding destination cr
 and pass the request path to that destination. Do not reuse the original server's credentials for
 an unrelated host. Same-origin endpoint customization does not require this migration.
 
-Explicit custom CSRF token endpoints and redirect handling are unchanged by this fix.
+For a separate CSRF token service, fetch the token using that service's own destination, then provide
+the token explicitly and disable automatic CSRF fetching for the business request. This requires
+the target system to support that token exchange. Same-origin custom CSRF endpoints remain supported.
+
+Redirect handling is unchanged by this fix.

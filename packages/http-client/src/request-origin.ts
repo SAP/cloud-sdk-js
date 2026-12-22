@@ -43,7 +43,12 @@ export function assertSameOrigin(
         params: null
       })
     );
-    const destination = new URL(destinationUrl);
+    // Match the SDK's HTTPS default when comparing a destination without a scheme.
+    const destination = new URL(
+      destinationUrl.includes('://')
+        ? destinationUrl
+        : `https://${destinationUrl}`
+    );
 
     isSameOrigin =
       ['http:', 'https:'].includes(requestUrl.protocol) &&

@@ -467,6 +467,52 @@ describe('CSRF middleware', () => {
     });
 
     it.each([
+      { scenario: 'default', csrfUrl: undefined, fetchPath: '/some/path/' },
+      {
+        scenario: 'custom',
+        csrfUrl: 'https://example.com/csrf',
+        fetchPath: '/csrf'
+      }
+    ])(
+      'assumes HTTPS for $scenario CSRF fetching with a destination URL without a scheme',
+      async ({ csrfUrl, fetchPath }) => {
+        const authorization = `Basic ${Buffer.from('dummy-user:dummy-password').toString('base64')}`;
+        const tokenFetch = nock('https://example.com', {
+          reqheaders: { authorization, 'x-csrf-token': 'Fetch' }
+        })
+          .head(fetchPath)
+          .reply(200, {}, csrfResponseHeaders);
+        const mainRequest = nock('https://example.com', {
+          reqheaders: {
+            authorization,
+            'x-csrf-token': csrfResponseHeaders['x-csrf-token']
+          }
+        })
+          .post('/some/path')
+          .reply(200, { result: 'ok' });
+
+        const response = await executeRequest(
+          {
+            url: 'example.com',
+            authentication: 'BasicAuthentication',
+            username: 'dummy-user',
+            password: 'dummy-password'
+          },
+          {
+            method: 'POST',
+            url: 'https://example.com/some/path',
+            ...(csrfUrl && { middleware: [csrf({ url: csrfUrl })] })
+          },
+          { fetchCsrfToken: !csrfUrl }
+        );
+
+        expect(response.data).toEqual({ result: 'ok' });
+        expect(tokenFetch.isDone()).toBe(true);
+        expect(mainRequest.isDone()).toBe(true);
+      }
+    );
+
+    it.each([
       { scenario: 'host', url: 'http://other.example.com/csrf' },
       { scenario: 'scheme', url: 'https://example.com/csrf' },
       { scenario: 'port', url: 'http://example.com:8080/csrf' }

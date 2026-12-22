@@ -1146,6 +1146,24 @@ sap-client:001`);
       nock.cleanAll();
     });
 
+    it('assumes HTTPS for a destination URL without a scheme', async () => {
+      const scope = nock('https://example.com', {
+        reqheaders: {
+          authorization: 'Basic VVNFUk5BTUU6UEFTU1dPUkQ='
+        }
+      })
+        .get('/api/entity')
+        .reply(200, { result: 'ok' });
+
+      const response = await executeRequest(
+        { ...httpsDestination, url: 'example.com' },
+        { method: 'get', url: 'https://example.com/api/entity' }
+      );
+
+      expect(response.data).toEqual({ result: 'ok' });
+      expect(scope.isDone()).toBe(true);
+    });
+
     describe.each([
       {
         scenario: 'changes the URL to another origin',

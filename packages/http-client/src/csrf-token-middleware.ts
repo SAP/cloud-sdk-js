@@ -132,13 +132,21 @@ async function makeCsrfRequest(
   requestConfig: HttpRequestConfig,
   options: CsrfMiddlewareOptions & { context: HttpMiddlewareContext }
 ): Promise<CsrfHeaderWithCookie | undefined> {
-  assertSameOrigin(requestConfig, options.context.uri);
+  assertSameOrigin(
+    requestConfig,
+    options.context.uri,
+    options.context.destinationProxy
+  );
 
   try {
     const response = await executeWithMiddleware(options.middleware, {
       fn: request => {
         // Middleware must not redirect either default or custom CSRF fetching to another origin.
-        assertSameOrigin(request, options.context.uri);
+        assertSameOrigin(
+          request,
+          options.context.uri,
+          options.context.destinationProxy
+        );
         return axios.request(request);
       },
       fnArgument: requestConfig,

@@ -7,7 +7,22 @@ import {
   executeHttpRequest,
   executeHttpRequestWithOrigin
 } from './http-client';
-import type { HttpMiddleware } from './http-client-types';
+import type { HttpMiddleware, HttpRequestConfig } from './http-client-types';
+
+/**
+ * Create runtime transport overrides without relying on TypeScript's proxy restriction.
+ * @param transport - Transport options supplied by middleware.
+ * @returns Middleware that applies the supplied options before continuing.
+ */
+function changeRequestTransport(
+  transport: Record<string, unknown>
+): HttpMiddleware {
+  return options => request => {
+    const modifiedRequest: HttpRequestConfig = { ...request };
+    Object.assign(modifiedRequest, transport);
+    return options.fn(modifiedRequest);
+  };
+}
 
 describe('CSRF middleware', () => {
   const host = 'http://example.com';
@@ -252,6 +267,170 @@ describe('CSRF middleware', () => {
         { fetchCsrfToken: false }
       )
     ).resolves.not.toThrow();
+  });
+
+  describe.each([
+    { name: 'executeHttpRequest', executeRequest: executeHttpRequest },
+    {
+      name: 'executeHttpRequestWithOrigin',
+      executeRequest: executeHttpRequestWithOrigin
+    }
+  ])('$name CSRF transport validation', ({ executeRequest }) => {
+    const destinationProxy = {
+      host: 'trusted-proxy.example.com',
+      protocol: 'http' as const,
+      port: 8080
+    };
+    const destination = {
+      url: host,
+      authentication: 'BasicAuthentication' as const,
+      username: 'dummy-user',
+      password: 'dummy-password',
+      proxyConfiguration: destinationProxy
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    describe.each([
+      { scenario: 'default', url: undefined },
+      { scenario: 'custom', url: '/csrf' }
+    ])('$scenario CSRF fetching', ({ url }) => {
+      it.each([
+        {
+          scenario: 'another proxy host',
+          transport: {
+            proxy: { ...destinationProxy, host: 'attacker.example.com' }
+          }
+        },
+        {
+          scenario: 'another proxy port',
+          transport: { proxy: { ...destinationProxy, port: 8081 } }
+        },
+        {
+          scenario: 'another proxy protocol',
+          transport: { proxy: { ...destinationProxy, protocol: 'https' } }
+        }
+      ])(
+        'rejects CSRF middleware using $scenario before any request is sent',
+        async ({ transport }) => {
+          const requestSpy = jest
+            .spyOn(axios, 'request')
+            .mockResolvedValue({ headers: csrfResponseHeaders });
+
+          await expect(
+            executeRequest(
+              destination,
+              {
+                method: 'POST',
+                url: 'some/path',
+                middleware: [
+                  csrf({ url, middleware: [changeRequestTransport(transport)] })
+                ]
+              },
+              { fetchCsrfToken: false }
+            )
+          ).rejects.toThrow(
+            'Request transport must match the destination configuration.'
+          );
+          expect(requestSpy).not.toHaveBeenCalled();
+        }
+      );
+
+      it.each([
+        {
+          scenario: 'the configured proxy',
+          transport: {},
+          expectedProxy: destinationProxy
+        },
+        {
+          scenario: 'an equivalent proxy',
+          transport: { proxy: { ...destinationProxy } },
+          expectedProxy: destinationProxy
+        },
+        {
+          scenario: 'disabled proxying',
+          transport: { proxy: false },
+          expectedProxy: false
+        }
+      ])(
+        'allows CSRF middleware using $scenario',
+        async ({ transport, expectedProxy }) => {
+          const requestSpy = jest
+            .spyOn(axios, 'request')
+            .mockResolvedValue({ headers: csrfResponseHeaders, data: {} });
+
+          await executeRequest(
+            destination,
+            {
+              method: 'POST',
+              url: 'some/path',
+              middleware: [
+                csrf({ url, middleware: [changeRequestTransport(transport)] })
+              ]
+            },
+            { fetchCsrfToken: false }
+          );
+
+          expect(requestSpy).toHaveBeenCalledTimes(2);
+          expect(requestSpy).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({
+              method: 'head',
+              proxy: expectedProxy,
+              headers: expect.objectContaining({
+                authorization: `Basic ${Buffer.from('dummy-user:dummy-password').toString('base64')}`,
+                'x-csrf-token': 'Fetch'
+              })
+            })
+          );
+          expect(requestSpy).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({
+              method: 'POST',
+              headers: expect.objectContaining({
+                'x-csrf-token': csrfResponseHeaders['x-csrf-token']
+              })
+            })
+          );
+        }
+      );
+    });
+
+    it('allows a trusted socket path and retains destination credentials', async () => {
+      const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({
+        headers: csrfResponseHeaders,
+        data: {}
+      });
+
+      await executeRequest(destination, {
+        method: 'POST',
+        url: 'some/path',
+        socketPath: '/var/run/trusted-service.sock'
+      });
+
+      expect(requestSpy).toHaveBeenCalledTimes(2);
+      expect(requestSpy).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          socketPath: '/var/run/trusted-service.sock',
+          headers: expect.objectContaining({
+            authorization: `Basic ${Buffer.from('dummy-user:dummy-password').toString('base64')}`,
+            'x-csrf-token': 'Fetch'
+          })
+        })
+      );
+      expect(requestSpy).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          socketPath: '/var/run/trusted-service.sock',
+          headers: expect.objectContaining({
+            authorization: expect.any(String)
+          })
+        })
+      );
+    });
   });
 
   describe.each([

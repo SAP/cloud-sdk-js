@@ -90,6 +90,10 @@ export function execute(executeFn: ExecuteHttpRequestFn<HttpResponse>) {
 
     const destinationRequestConfig =
       await buildHttpRequest(resolvedDestination);
+    // Keep the trusted proxy separate from the mutable request configuration.
+    const destinationProxy = destinationRequestConfig.proxy
+      ? Object.freeze({ ...destinationRequestConfig.proxy })
+      : false;
 
     logCustomHeadersWarning(requestConfig.headers);
     const request = await buildRequestWithMergedHeadersAndQueryParameters(
@@ -99,7 +103,7 @@ export function execute(executeFn: ExecuteHttpRequestFn<HttpResponse>) {
       destination.jwt
     );
 
-    assertSameOrigin(request, resolvedDestination.url);
+    assertSameOrigin(request, resolvedDestination.url, destinationProxy);
 
     if (options?.fetchCsrfToken) {
       requestConfig.middleware = [...(requestConfig.middleware || []), csrf()];
@@ -109,13 +113,14 @@ export function execute(executeFn: ExecuteHttpRequestFn<HttpResponse>) {
       fnArgument: request,
       fn: (req: HttpRequestConfig) => {
         // Middleware may change the URL after the initial origin check.
-        assertSameOrigin(req, resolvedDestination.url);
+        assertSameOrigin(req, resolvedDestination.url, destinationProxy);
         logRequestInformation(request);
         return executeFn(req as HttpRequest);
       },
       context: {
         jwt: destination.jwt,
         uri: resolvedDestination.url,
+        destinationProxy,
         destinationName: resolvedDestination.name ?? undefined,
         tenantId: getTenantId(destination.jwt)
       }

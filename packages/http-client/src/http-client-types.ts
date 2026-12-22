@@ -5,11 +5,16 @@ import type {
   MiddlewareOptions
 } from '@sap-cloud-sdk/resilience';
 import type { BasicProxyConfiguration } from '@sap-cloud-sdk/connectivity';
+import type { AxiosRequestConfig } from 'axios';
 
 /**
  * Context for HttpRequests of the middleware.
  */
 export interface HttpMiddlewareContext extends MiddlewareContext<HttpRequestConfig> {
+  /**
+   * Trusted proxy configuration captured from the destination, independent of request overrides.
+   */
+  readonly destinationProxy?: BasicProxyConfiguration | false;
   /**
    * JWT used in the request.
    */
@@ -113,14 +118,28 @@ export type ParameterEncoder = (
 
 /**
  * Represents an HTTP request config. This is the basis for actual request configurations and request configurations with origins.
+ * Custom adapters, socket paths, transports, agents, and middleware are trusted application code.
+ * They can route credential-bearing requests outside the destination origin; the SDK cannot
+ * constrain arbitrary networking code, so configure them only for trusted endpoints.
  */
 export interface HttpRequestConfigBase {
   [key: string]: any;
+  /**
+   * Custom Axios adapter or built-in adapter selection.
+   * Custom adapter functions receive the credential-bearing request configuration and are trusted
+   * application code responsible for honoring the destination boundary.
+   */
+  adapter?: AxiosRequestConfig['adapter'];
   /**
    * Server URL that will be used for the request.
    * Relative `url` can be used together with {@link DestinationHttpRequestConfig#baseURL}.
    */
   url?: string;
+  /**
+   * Unix socket path used by Axios instead of connecting to the host in `url`.
+   * This is a trusted application-level transport override and receives destination credentials.
+   */
+  socketPath?: AxiosRequestConfig['socketPath'];
   /**
    * The request method used when making the request.
    */
@@ -141,6 +160,7 @@ export interface HttpRequestConfigBase {
   /**
    * Set this to `false` to disable the proxy.
    * To configure the proxy you can add a {@link @sap-cloud-sdk/connectivity!ProxyConfiguration} to your destination.
+   * Runtime proxy overrides must match the destination proxy's protocol, hostname, and effective port.
    */
   proxy?: false;
   /**

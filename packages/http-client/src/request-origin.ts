@@ -68,7 +68,7 @@ export function assertSameOrigin(
 
 /**
  * Parse a comparable origin from proxy endpoint fields.
- * @param proxy - Proxy configuration containing the protocol, host, and port.
+ * @param proxy - Proxy configuration containing the protocol, hostname or host, and port.
  * @returns The normalized origin, or undefined when no proxy is configured.
  * @throws If malformed endpoint fields cannot be parsed; the request guard rejects the request.
  */
@@ -79,10 +79,12 @@ function parseProxyOrigin(
     return;
   }
   const protocol = (proxy.protocol || 'http').replace(/:$/, '').toLowerCase();
+  // Axios prefers hostname over host when choosing the proxy connection endpoint.
+  const hostname = (proxy as { hostname?: string }).hostname || proxy.host;
   const host =
-    proxy.host.includes(':') && !proxy.host.startsWith('[')
-      ? `[${proxy.host}]`
-      : proxy.host;
+    hostname.includes(':') && !hostname.startsWith('[')
+      ? `[${hostname}]`
+      : hostname;
   const port = proxy.port ?? (protocol === 'https' ? 443 : 80);
   return new URL(`${protocol}://${host}:${port}`).origin;
 }

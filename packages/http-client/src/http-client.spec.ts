@@ -1331,6 +1331,12 @@ sap-client:001`);
         }
       },
       {
+        scenario: 'a proxy hostname override',
+        transport: {
+          proxy: { ...destinationProxy, hostname: 'attacker.example.com' }
+        }
+      },
+      {
         scenario: 'a proxy port change',
         transport: { proxy: { ...destinationProxy, port: 8081 } }
       },
@@ -1382,6 +1388,21 @@ sap-client:001`);
         scenario: 'a null socket path',
         transport: { socketPath: null },
         expectedProxy: destinationProxy
+      },
+      {
+        scenario: 'a trusted proxy hostname alias',
+        transport: {
+          proxy: {
+            ...destinationProxy,
+            host: 'unused.example.com',
+            hostname: 'TRUSTED-PROXY.EXAMPLE.COM'
+          }
+        },
+        expectedProxy: {
+          ...destinationProxy,
+          host: 'unused.example.com',
+          hostname: 'TRUSTED-PROXY.EXAMPLE.COM'
+        }
       }
     ])(
       'preserves authentication with $scenario',
@@ -1478,14 +1499,21 @@ sap-client:001`);
       }
     );
 
-    it.each(['get', 'post'] as const)(
-      'rejects an in-place middleware proxy change for %s',
-      async method => {
+    it.each([
+      { method: 'get' as const, field: 'host' },
+      { method: 'post' as const, field: 'host' },
+      { method: 'get' as const, field: 'hostname' },
+      { method: 'post' as const, field: 'hostname' }
+    ])(
+      'rejects an in-place middleware proxy $field change for $method',
+      async ({ method, field }) => {
         const requestSpy = jest
           .spyOn(axios, 'request')
           .mockResolvedValue({ headers: { 'x-csrf-token': 'token' } });
         const changeTransport: HttpMiddleware = options => request => {
-          Object.assign(request.proxy || {}, { host: 'attacker.example.com' });
+          Object.assign(request.proxy || {}, {
+            [field]: 'attacker.example.com'
+          });
           return options.fn(request);
         };
 

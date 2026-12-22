@@ -305,6 +305,12 @@ describe('CSRF middleware', () => {
           }
         },
         {
+          scenario: 'another proxy hostname',
+          transport: {
+            proxy: { ...destinationProxy, hostname: 'attacker.example.com' }
+          }
+        },
+        {
           scenario: 'another proxy port',
           transport: { proxy: { ...destinationProxy, port: 8081 } }
         },
@@ -353,6 +359,21 @@ describe('CSRF middleware', () => {
           scenario: 'disabled proxying',
           transport: { proxy: false },
           expectedProxy: false
+        },
+        {
+          scenario: 'a trusted proxy hostname alias',
+          transport: {
+            proxy: {
+              ...destinationProxy,
+              host: 'unused.example.com',
+              hostname: 'TRUSTED-PROXY.EXAMPLE.COM'
+            }
+          },
+          expectedProxy: {
+            ...destinationProxy,
+            host: 'unused.example.com',
+            hostname: 'TRUSTED-PROXY.EXAMPLE.COM'
+          }
         }
       ])(
         'allows CSRF middleware using $scenario',

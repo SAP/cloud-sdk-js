@@ -33,7 +33,9 @@ export interface CsrfMiddlewareOptions {
   /**
    * URL used for the token fetching. Default is the resource path without parameters.
    * The effective URL must have the same scheme, hostname, and effective port as the destination.
-   * For a separate token service, fetch the token using its own destination and provide it explicitly.
+   * For a separate token service, fetch its token using its own destination, provide the token
+   * explicitly, and disable automatic CSRF fetching for the business request.
+   * The business service must accept that token.
    */
   url?: string;
   /**

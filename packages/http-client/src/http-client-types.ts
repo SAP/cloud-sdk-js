@@ -133,6 +133,9 @@ export interface HttpRequestConfigBase {
   /**
    * Server URL that will be used for the request.
    * Relative `url` can be used together with {@link DestinationHttpRequestConfig#baseURL}.
+   * The effective URL must match the destination's scheme, hostname, and effective port.
+   * Relative paths and same-origin absolute URLs remain supported.
+   * To call another server, use a destination configured for it instead of a cross-origin URL override.
    */
   url?: string;
   /**

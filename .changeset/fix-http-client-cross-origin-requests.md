@@ -1,5 +1,5 @@
 ---
-'@sap-cloud-sdk/http-client': minor
+'@sap-cloud-sdk/http-client': patch
 ---
 
 [Fixed Issue] Prevent URL and proxy overrides from forwarding destination credentials or user JWTs

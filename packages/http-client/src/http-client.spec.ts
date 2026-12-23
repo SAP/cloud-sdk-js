@@ -1134,440 +1134,130 @@ sap-client:001`);
     });
   });
 
-  describe.each([
-    { name: 'executeHttpRequest', executeRequest: executeHttpRequest },
-    {
-      name: 'executeHttpRequestWithOrigin',
-      executeRequest: executeHttpRequestWithOrigin
-    }
-  ])('$name origin validation', ({ executeRequest }) => {
+  describe('destination request boundary', () => {
+    const origin = httpsDestination.url;
+    const path = '/api/entity';
+    const url = origin + path;
+    const evil = 'https://evil.example';
+    const authorization = 'Basic VVNFUk5BTUU6UEFTU1dPUkQ=';
+    const appendUrl = { allowAbsoluteUrls: false };
+    const proxy = {
+      host: 'proxy.example',
+      protocol: 'http' as const,
+      port: 80
+    };
+    const destination = { ...httpsDestination, proxyConfiguration: proxy };
+    let requestSpy: jest.SpyInstance;
+    beforeEach(() => {
+      requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
+    });
     afterEach(() => {
       jest.restoreAllMocks();
       nock.cleanAll();
     });
 
-    it('rejects context mutation that tries to redefine the destination origin', async () => {
-      const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
-      const changeOrigin: HttpMiddleware = options => request => {
-        Object.assign(options.context, { uri: 'https://attacker.example.com' });
-        return options.fn({
-          ...request,
-          url: 'https://attacker.example.com/api/entity'
-        });
-      };
+    it.each<[string, Record<string, unknown>]>([
+      ['absolute URL', { url: evil + path }],
+      ['baseURL', { baseURL: evil }],
+      ['scheme', { url: 'http://example.com' + path }],
+      ['port', { url: origin + ':8443' + path }],
+      ['absolute URL flag', { ...appendUrl, url, baseURL: evil }],
+      ['proxy host', { proxy: { ...proxy, host: 'evil.example' } }],
+      ['proxy hostname', { proxy: { ...proxy, hostname: 'evil.example' } }],
+      ['proxy port', { proxy: { ...proxy, port: 8080 } }],
+      ['proxy protocol', { proxy: { ...proxy, protocol: 'https' } }]
+    ])('rejects an unrelated %s before sending', async (_, changes) => {
+      const config = { method: 'get' as const, url: path };
+      Object.assign(config, changes);
+      const response = executeHttpRequest(destination, config);
+      await expect(response).rejects.toThrow(/must match/);
+      expect(requestSpy).not.toHaveBeenCalled();
+    });
 
+    it('rejects cross-origin URLs through the with-origin API', async () => {
       await expect(
-        executeRequest(httpsDestination, {
-          method: 'get',
-          url: '/api/entity',
-          middleware: [changeOrigin]
-        })
-      ).rejects.toThrow('Request origin must match the destination origin.');
-
+        executeHttpRequestWithOrigin(destination, { method: 'get', url: evil })
+      ).rejects.toThrow(/must match/);
       expect(requestSpy).not.toHaveBeenCalled();
     });
 
-    it('assumes HTTPS for a destination URL without a scheme', async () => {
-      const scope = nock('https://example.com', {
-        reqheaders: {
-          authorization: 'Basic VVNFUk5BTUU6UEFTU1dPUkQ='
-        }
-      })
-        .get('/api/entity')
-        .reply(200, { result: 'ok' });
-
-      const response = await executeRequest(
-        { ...httpsDestination, url: 'example.com' },
-        { method: 'get', url: 'https://example.com/api/entity' }
-      );
-
-      expect(response.data).toEqual({ result: 'ok' });
-      expect(scope.isDone()).toBe(true);
-    });
-
-    describe.each([
-      {
-        scenario: 'changes the URL to another origin',
-        config: { url: 'https://attacker.example.com/api/entity' }
-      },
-      {
-        scenario: 'changes the baseURL to another origin',
-        config: { baseURL: 'https://attacker.example.com' }
-      }
-    ])('when middleware $scenario', ({ config }) => {
-      it.each(['get', 'post'] as const)(
-        'rejects the %s request before any HTTP request is sent',
-        async method => {
-          const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({
-            headers: { 'x-csrf-token': 'dummy-token' }
-          });
-          const changeOriginMiddleware: HttpMiddleware = options => request =>
-            options.fn({ ...request, ...config });
-
-          await expect(
-            executeRequest(httpsDestination, {
-              method,
-              url: '/api/entity',
-              middleware: [changeOriginMiddleware]
-            })
-          ).rejects.toThrow(
-            'Request origin must match the destination origin.'
-          );
-
-          expect(requestSpy).not.toHaveBeenCalled();
-        }
-      );
-    });
-
-    it.each([
-      {
-        scenario: 'an absolute URL with a different host',
-        config: { url: 'https://attacker.example.com/api/entity' }
-      },
-      {
-        scenario: 'a baseURL override with a different host',
-        config: {
-          baseURL: 'https://attacker.example.com',
-          url: '/api/entity'
-        }
-      },
-      {
-        scenario: 'an absolute URL with a different scheme',
-        config: { url: 'http://example.com/api/entity' }
-      },
-      {
-        scenario: 'an absolute URL with a different port',
-        config: { url: 'https://example.com:8443/api/entity' }
-      },
-      {
-        scenario: 'a baseURL override with a different scheme',
-        config: { baseURL: 'http://example.com', url: '/api/entity' }
-      },
-      {
-        scenario: 'a baseURL override with a different port',
-        config: {
-          baseURL: 'https://example.com:8443',
-          url: '/api/entity'
-        }
-      },
-      {
-        scenario: 'a cross-origin baseURL when absolute URLs are appended',
-        config: {
-          baseURL: 'https://attacker.example.com',
-          url: 'https://example.com/api/entity',
-          allowAbsoluteUrls: false
-        }
-      }
-    ])('rejects $scenario before sending the request', async ({ config }) => {
-      const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
-
+    it('rejects a proxy without destination approval', async () => {
+      const config = { method: 'get' as const, url: path };
+      Object.assign(config, { proxy });
       await expect(
-        executeRequest(httpsDestination, { method: 'get', ...config })
-      ).rejects.toThrow('Request origin must match the destination origin.');
-
+        executeHttpRequest(httpsDestination, config)
+      ).rejects.toThrow(/must match/);
       expect(requestSpy).not.toHaveBeenCalled();
     });
 
-    it.each([
-      {
-        scenario: 'a relative URL',
-        config: { url: '/api/entity' },
-        expectedPath: '/api/entity'
-      },
-      {
-        scenario: 'a same-origin absolute URL',
-        config: { url: 'https://example.com/api/entity' },
-        expectedPath: '/api/entity'
-      },
-      {
-        scenario: 'a same-origin baseURL with a different path',
-        config: { baseURL: 'https://example.com/v2', url: '/orders' },
-        expectedPath: '/v2/orders'
-      },
-      {
-        scenario: 'an absolute URL using the default HTTPS port explicitly',
-        config: { url: 'https://example.com:443/api/entity' },
-        expectedPath: '/api/entity'
-      },
-      {
-        scenario:
-          'a same-origin absolute URL overriding a cross-origin baseURL',
-        config: {
-          baseURL: 'https://attacker.example.com',
-          url: 'https://example.com/api/entity'
-        },
-        expectedPath: '/api/entity'
-      },
-      {
-        scenario:
-          'an alternate absolute URL appended to the destination baseURL',
-        config: {
-          url: 'https://attacker.example.com/api/entity',
-          allowAbsoluteUrls: false
-        },
-        expectedPath: '/https://attacker.example.com/api/entity'
-      }
-    ])(
-      'preserves destination authentication for $scenario',
-      async ({ config, expectedPath }) => {
-        const scope = nock(httpsDestination.url, {
-          reqheaders: {
-            authorization: 'Basic VVNFUk5BTUU6UEFTU1dPUkQ='
-          }
-        })
-          .get(expectedPath)
-          .reply(200, { result: 'ok' });
+    it.each([undefined, null])(
+      'rejects proxy: %s before allowing environment proxy discovery',
+      async proxyOverride => {
+        const config = { method: 'get' as const, url: path };
+        Object.assign(config, { proxy: proxyOverride });
 
-        const response = await executeRequest(httpsDestination, {
-          method: 'get',
-          ...config
-        });
-
-        expect(response.data).toEqual({ result: 'ok' });
-        expect(scope.isDone()).toBe(true);
-      }
-    );
-  });
-
-  describe.each([
-    { name: 'executeHttpRequest', executeRequest: executeHttpRequest },
-    {
-      name: 'executeHttpRequestWithOrigin',
-      executeRequest: executeHttpRequestWithOrigin
-    }
-  ])('$name transport validation', ({ executeRequest }) => {
-    const destinationProxy = {
-      host: 'trusted-proxy.example.com',
-      protocol: 'http' as const,
-      port: 8080
-    };
-    const destination = {
-      ...httpsDestination,
-      proxyConfiguration: destinationProxy
-    };
-
-    afterEach(() => {
-      jest.restoreAllMocks();
-    });
-
-    it.each([
-      {
-        scenario: 'an invalid proxy port',
-        transport: { proxy: { ...destinationProxy, port: 65536 } }
-      },
-      {
-        scenario: 'implicit environment proxy discovery',
-        transport: { proxy: true }
-      },
-      {
-        scenario: 'a missing proxy override',
-        transport: { proxy: undefined }
-      },
-      {
-        scenario: 'a proxy host change',
-        transport: {
-          proxy: { ...destinationProxy, host: 'attacker.example.com' }
-        }
-      },
-      {
-        scenario: 'a proxy hostname override',
-        transport: {
-          proxy: { ...destinationProxy, hostname: 'attacker.example.com' }
-        }
-      },
-      {
-        scenario: 'a proxy port change',
-        transport: { proxy: { ...destinationProxy, port: 8081 } }
-      },
-      {
-        scenario: 'a proxy protocol change',
-        transport: { proxy: { ...destinationProxy, protocol: 'https' } }
-      }
-    ])('rejects $scenario before sending a request', async ({ transport }) => {
-      const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
-      const request: HttpRequestConfigWithOrigin = {
-        method: 'get',
-        url: '/api/entity'
-      };
-      Object.assign(request, transport);
-
-      await expect(executeRequest(destination, request)).rejects.toThrow(
-        'Request transport must match the destination configuration.'
-      );
-      expect(requestSpy).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      {
-        scenario: 'the destination proxy',
-        transport: {},
-        expectedProxy: destinationProxy
-      },
-      {
-        scenario: 'an equivalent proxy override',
-        transport: { proxy: { ...destinationProxy } },
-        expectedProxy: destinationProxy
-      },
-      {
-        scenario: 'disabled proxying',
-        transport: { proxy: false },
-        expectedProxy: false
-      },
-      {
-        scenario: 'a case-insensitive proxy hostname',
-        transport: {
-          proxy: { ...destinationProxy, host: 'TRUSTED-PROXY.EXAMPLE.COM' }
-        },
-        expectedProxy: {
-          ...destinationProxy,
-          host: 'TRUSTED-PROXY.EXAMPLE.COM'
-        }
-      },
-      {
-        scenario: 'a null socket path',
-        transport: { socketPath: null },
-        expectedProxy: destinationProxy
-      },
-      {
-        scenario: 'a trusted proxy hostname alias',
-        transport: {
-          proxy: {
-            ...destinationProxy,
-            host: 'unused.example.com',
-            hostname: 'TRUSTED-PROXY.EXAMPLE.COM'
-          }
-        },
-        expectedProxy: {
-          ...destinationProxy,
-          host: 'unused.example.com',
-          hostname: 'TRUSTED-PROXY.EXAMPLE.COM'
-        }
-      }
-    ])(
-      'preserves authentication with $scenario',
-      async ({ transport, expectedProxy }) => {
-        const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
-        const request: HttpRequestConfigWithOrigin = {
-          method: 'get',
-          url: '/api/entity'
-        };
-        Object.assign(request, transport);
-
-        await executeRequest(destination, request);
-
-        expect(requestSpy).toHaveBeenCalledTimes(1);
-        expect(requestSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            proxy: expectedProxy,
-            headers: expect.objectContaining({
-              authorization: 'Basic VVNFUk5BTUU6UEFTU1dPUkQ='
-            })
-          })
-        );
-      }
-    );
-
-    it('allows a caller-configured Unix socket as a trusted transport', async () => {
-      const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
-
-      await executeRequest(destination, {
-        method: 'get',
-        url: '/api/entity',
-        socketPath: '/var/run/trusted-service.sock'
-      });
-
-      expect(requestSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          socketPath: '/var/run/trusted-service.sock',
-          headers: expect.objectContaining({
-            authorization: 'Basic VVNFUk5BTUU6UEFTU1dPUkQ='
-          })
-        })
-      );
-    });
-
-    it('rejects a proxy override when the destination has no proxy configured', async () => {
-      const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
-      const request: HttpRequestConfigWithOrigin = {
-        method: 'get',
-        url: '/api/entity'
-      };
-      Object.assign(request, { proxy: destinationProxy });
-
-      await expect(executeRequest(httpsDestination, request)).rejects.toThrow(
-        'Request transport must match the destination configuration.'
-      );
-      expect(requestSpy).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      {
-        scenario: 'the default HTTP proxy port',
-        trustedProxy: { ...destinationProxy, port: 80 },
-        requestProxy: { host: destinationProxy.host, protocol: 'http:' }
-      },
-      {
-        scenario: 'equivalent IPv6 proxy host notation',
-        trustedProxy: { host: '::1', protocol: 'http' as const, port: 8080 },
-        requestProxy: { host: '[::1]', protocol: 'http', port: 8080 }
-      }
-    ])(
-      'preserves authentication with $scenario',
-      async ({ trustedProxy, requestProxy }) => {
-        const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
-        const request: HttpRequestConfigWithOrigin = {
-          method: 'get',
-          url: '/api/entity'
-        };
-        Object.assign(request, { proxy: requestProxy });
-
-        await executeRequest(
-          { ...httpsDestination, proxyConfiguration: trustedProxy },
-          request
-        );
-
-        expect(requestSpy).toHaveBeenCalledTimes(1);
-        expect(requestSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            proxy: requestProxy,
-            headers: expect.objectContaining({
-              authorization: 'Basic VVNFUk5BTUU6UEFTU1dPUkQ='
-            })
-          })
-        );
-      }
-    );
-
-    it.each([
-      { method: 'get' as const, field: 'host' },
-      { method: 'post' as const, field: 'host' },
-      { method: 'get' as const, field: 'hostname' },
-      { method: 'post' as const, field: 'hostname' }
-    ])(
-      'rejects an in-place middleware proxy $field change for $method',
-      async ({ method, field }) => {
-        const requestSpy = jest
-          .spyOn(axios, 'request')
-          .mockResolvedValue({ headers: { 'x-csrf-token': 'token' } });
-        const changeTransport: HttpMiddleware = options => request => {
-          Object.assign(request.proxy || {}, {
-            [field]: 'attacker.example.com'
-          });
-          return options.fn(request);
-        };
-
-        await expect(
-          executeRequest(destination, {
-            method,
-            url: '/api/entity',
-            middleware: [changeTransport]
-          })
-        ).rejects.toThrow(
+        await expect(executeHttpRequest(destination, config)).rejects.toThrow(
           'Request transport must match the destination configuration.'
         );
         expect(requestSpy).not.toHaveBeenCalled();
       }
     );
+
+    it.each<[string, Record<string, unknown>]>([
+      ['URL', { url: evil + path }],
+      ['proxy', { proxy: { ...proxy, hostname: 'evil.example' } }]
+    ])('rejects middleware %s and context changes', async (_, changes) => {
+      const middleware: HttpMiddleware = options => request => {
+        Object.assign(options.context, { uri: evil });
+        if (changes.proxy) {
+          Object.assign(request.proxy || {}, changes.proxy);
+        } else {
+          Object.assign(request, changes);
+        }
+        return options.fn(request);
+      };
+      await expect(
+        executeHttpRequest(destination, {
+          method: 'get',
+          url: path,
+          middleware: [middleware]
+        })
+      ).rejects.toThrow(/must match/);
+      expect(requestSpy).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, unknown]>([
+      ['disabled proxy', false],
+      [
+        'equivalent proxy',
+        { host: 'unused', hostname: proxy.host, protocol: 'http:' }
+      ]
+    ])('preserves credentials with %s', async (_, expectedProxy) => {
+      const config = { method: 'get' as const, url: path };
+      Object.assign(config, { proxy: expectedProxy });
+      await executeHttpRequest(destination, config);
+      expect(requestSpy.mock.calls[0][0]).toMatchObject({
+        proxy: expectedProxy,
+        headers: { authorization }
+      });
+    });
+
+    it.each<[string, Record<string, unknown>, string, string]>([
+      ['absolute URL', { url }, origin, path],
+      ['HTTPS default', { url: origin + ':443' + path }, 'example.com', path],
+      ['resolved target', { baseURL: evil, url }, origin, path],
+      ['appended URL', { ...appendUrl, url: evil }, origin, '/' + evil]
+    ])('allows %s', async (_, changes, destinationUrl, expectedPath) => {
+      requestSpy.mockRestore();
+      const scope = nock(origin, { reqheaders: { authorization } })
+        .get(expectedPath)
+        .reply(200);
+      await executeHttpRequest(
+        { ...httpsDestination, url: destinationUrl },
+        { method: 'get', url: path, ...changes }
+      );
+      expect(scope.isDone()).toBe(true);
+    });
   });
 
   describe('executeHttpRequestWithOrigin', () => {

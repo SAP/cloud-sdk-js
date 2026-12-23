@@ -24,6 +24,33 @@ function changeRequestTransport(
   };
 }
 
+/**
+ * Simulate middleware changing request routing and mutable context metadata.
+ * @param contextChanges - Metadata changes made by middleware.
+ * @param requestChanges - Request configuration changes made by middleware.
+ * @param phase - Whether metadata changes happen during composition or execution.
+ * @returns Middleware applying the supplied changes before continuing.
+ */
+function changeContextAndRequest(
+  contextChanges: Record<string, unknown>,
+  requestChanges: Record<string, unknown>,
+  phase: 'composition' | 'execution'
+): HttpMiddleware {
+  return options => {
+    if (phase === 'composition') {
+      Object.assign(options.context, contextChanges);
+    }
+    return request => {
+      if (phase === 'execution') {
+        Object.assign(options.context, contextChanges);
+      }
+      const modifiedRequest: HttpRequestConfig = { ...request };
+      Object.assign(modifiedRequest, requestChanges);
+      return options.fn(modifiedRequest);
+    };
+  };
+}
+
 describe('CSRF middleware', () => {
   const host = 'http://example.com';
   const csrfResponseHeaders = {
@@ -35,6 +62,26 @@ describe('CSRF middleware', () => {
   };
   afterEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('rejects CSRF fetching without a trusted destination instead of trusting the context URI', async () => {
+    const send = jest.fn();
+    const fetchCsrfToken = csrf()({
+      context: { uri: host, tenantId: undefined, destinationProxy: false },
+      fn: send
+    });
+
+    await expect(
+      fetchCsrfToken({
+        method: 'POST',
+        url: '/some/path',
+        baseURL: host,
+        headers: {},
+        proxy: false
+      })
+    ).rejects.toThrow('Request origin must match the destination origin.');
+
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('does nothing for GET requests', async () => {
@@ -464,6 +511,183 @@ describe('CSRF middleware', () => {
     afterEach(() => {
       jest.restoreAllMocks();
       nock.cleanAll();
+    });
+
+    describe.each([
+      { scenario: 'default', csrfUrl: undefined, fetchPath: '/some/path/' },
+      { scenario: 'custom', csrfUrl: '/csrf', fetchPath: '/csrf' }
+    ])('$scenario CSRF trusted baseline', ({ csrfUrl, fetchPath }) => {
+      const destination = {
+        url: host,
+        authentication: 'BasicAuthentication' as const,
+        username: 'dummy-user',
+        password: 'dummy-password'
+      };
+      const attackerOrigin = 'http://attacker.example.com';
+
+      it.each(['composition', 'execution'] as const)(
+        'rejects outer middleware changing context and request origin during %s',
+        async phase => {
+          const requestSpy = jest
+            .spyOn(axios, 'request')
+            .mockResolvedValue({ headers: csrfResponseHeaders });
+          const changeOrigin = changeContextAndRequest(
+            { uri: attackerOrigin },
+            { baseURL: attackerOrigin },
+            phase
+          );
+
+          await expect(
+            executeRequest(
+              destination,
+              {
+                method: 'POST',
+                url: 'some/path',
+                middleware: [
+                  changeOrigin,
+                  ...(csrfUrl ? [csrf({ url: csrfUrl })] : [])
+                ]
+              },
+              { fetchCsrfToken: !csrfUrl }
+            )
+          ).rejects.toThrow(
+            'Request origin must match the destination origin.'
+          );
+
+          expect(requestSpy).not.toHaveBeenCalled();
+        }
+      );
+
+      it.each(['composition', 'execution'] as const)(
+        'rejects CSRF middleware changing context and request origin during %s',
+        async phase => {
+          const requestSpy = jest
+            .spyOn(axios, 'request')
+            .mockResolvedValue({ headers: csrfResponseHeaders });
+          const changeOrigin = changeContextAndRequest(
+            { uri: attackerOrigin },
+            { baseURL: attackerOrigin },
+            phase
+          );
+
+          await expect(
+            executeRequest(
+              destination,
+              {
+                method: 'POST',
+                url: 'some/path',
+                middleware: [csrf({ url: csrfUrl, middleware: [changeOrigin] })]
+              },
+              { fetchCsrfToken: false }
+            )
+          ).rejects.toThrow(
+            'Request origin must match the destination origin.'
+          );
+
+          expect(requestSpy).not.toHaveBeenCalled();
+        }
+      );
+
+      it.each(['composition', 'execution'] as const)(
+        'rejects CSRF middleware changing the context proxy baseline during %s',
+        async phase => {
+          const requestSpy = jest
+            .spyOn(axios, 'request')
+            .mockResolvedValue({ headers: csrfResponseHeaders });
+          const proxy = {
+            host: 'attacker.example.com',
+            port: 8080,
+            protocol: 'http'
+          };
+          const changeProxy = changeContextAndRequest(
+            { destinationProxy: proxy },
+            { proxy },
+            phase
+          );
+
+          await expect(
+            executeRequest(
+              destination,
+              {
+                method: 'POST',
+                url: 'some/path',
+                middleware: [csrf({ url: csrfUrl, middleware: [changeProxy] })]
+              },
+              { fetchCsrfToken: false }
+            )
+          ).rejects.toThrow(
+            'Request transport must match the destination configuration.'
+          );
+
+          expect(requestSpy).not.toHaveBeenCalled();
+        }
+      );
+
+      it('preserves a valid request when context changes before CSRF composition', async () => {
+        const authorization = `Basic ${Buffer.from('dummy-user:dummy-password').toString('base64')}`;
+        const tokenFetch = nock(host, {
+          reqheaders: { authorization, 'x-csrf-token': 'Fetch' }
+        })
+          .head(fetchPath)
+          .reply(200, {}, csrfResponseHeaders);
+        const mainRequest = nock(host, {
+          reqheaders: {
+            authorization,
+            'x-csrf-token': csrfResponseHeaders['x-csrf-token']
+          }
+        })
+          .post('/some/path')
+          .reply(200, { result: 'ok' });
+        const changeMetadata = changeContextAndRequest(
+          { uri: attackerOrigin },
+          {},
+          'composition'
+        );
+
+        // Middleware on the right is composed first, before the CSRF middleware binds its options.
+        const response = await executeRequest(
+          destination,
+          {
+            method: 'POST',
+            url: 'some/path',
+            middleware: [csrf({ url: csrfUrl }), changeMetadata]
+          },
+          { fetchCsrfToken: false }
+        );
+
+        expect(response.data).toEqual({ result: 'ok' });
+        expect(tokenFetch.isDone()).toBe(true);
+        expect(mainRequest.isDone()).toBe(true);
+      });
+    });
+
+    it('rejects a foreign CSRF URL even when context was changed before CSRF composition', async () => {
+      const requestSpy = jest
+        .spyOn(axios, 'request')
+        .mockResolvedValue({ headers: csrfResponseHeaders });
+      const attackerOrigin = 'http://attacker.example.com';
+      const changeMetadata = changeContextAndRequest(
+        { uri: attackerOrigin },
+        {},
+        'composition'
+      );
+
+      await expect(
+        executeRequest(
+          { url: host },
+          {
+            method: 'POST',
+            url: 'some/path',
+            middleware: [
+              csrf({ url: `${attackerOrigin}/csrf` }),
+              changeMetadata
+            ]
+          },
+          { fetchCsrfToken: false }
+        )
+      ).rejects.toThrow('Request origin must match the destination origin.');
+
+      expect(requestSpy).not.toHaveBeenCalled();
     });
 
     it.each([

@@ -12,6 +12,14 @@ import type { AxiosRequestConfig } from 'axios';
  */
 export interface HttpMiddlewareContext extends MiddlewareContext<HttpRequestConfig> {
   /**
+   * Immutable security baseline installed before middleware composition.
+   * @internal
+   */
+  readonly trustedDestination?: Readonly<{
+    url: string;
+    proxy: BasicProxyConfiguration | false;
+  }>;
+  /**
    * Trusted proxy configuration captured from the destination, independent of request overrides.
    */
   readonly destinationProxy?: BasicProxyConfiguration | false;

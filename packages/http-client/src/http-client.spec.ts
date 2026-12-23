@@ -1146,6 +1146,27 @@ sap-client:001`);
       nock.cleanAll();
     });
 
+    it('rejects context mutation that tries to redefine the destination origin', async () => {
+      const requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
+      const changeOrigin: HttpMiddleware = options => request => {
+        Object.assign(options.context, { uri: 'https://attacker.example.com' });
+        return options.fn({
+          ...request,
+          url: 'https://attacker.example.com/api/entity'
+        });
+      };
+
+      await expect(
+        executeRequest(httpsDestination, {
+          method: 'get',
+          url: '/api/entity',
+          middleware: [changeOrigin]
+        })
+      ).rejects.toThrow('Request origin must match the destination origin.');
+
+      expect(requestSpy).not.toHaveBeenCalled();
+    });
+
     it('assumes HTTPS for a destination URL without a scheme', async () => {
       const scope = nock('https://example.com', {
         reqheaders: {

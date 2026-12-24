@@ -55,7 +55,7 @@
     "@sap-cloud-sdk/connectivity": "workspace:^",
     "@sap-cloud-sdk/resilience": "workspace:^",
     "@sap-cloud-sdk/util": "workspace:^",
-    "axios": "^1.15.0"
+    "axios": "^1.22.0"
   },
   "devDependencies": {
     "@typescript/native": "npm:typescript@7.0.2",

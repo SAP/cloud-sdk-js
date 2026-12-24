@@ -22,7 +22,7 @@
     "@sap-cloud-sdk/test-util-internal": "workspace:^",
     "@sap-cloud-sdk/util": "workspace:^",
     "@sap/xssec": "^4.13.0",
-    "axios": "^1.15.0"
+    "axios": "^1.22.0"
   },
   "devDependencies": {
     "@sap-cloud-sdk/generator": "workspace:^",

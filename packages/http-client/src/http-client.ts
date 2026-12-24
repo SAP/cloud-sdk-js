@@ -23,6 +23,7 @@ import axios from 'axios';
 import { isHttpRequestConfigWithOrigin } from './http-client-types';
 import { mergeOptionsWithPriority } from './http-request-config';
 import { csrf } from './csrf-token-middleware';
+import { assertSameOrigin } from './request-origin';
 import type { AxiosRequestConfig } from 'axios';
 import type {
   DestinationHttpRequestConfig,
@@ -32,6 +33,7 @@ import type {
   HttpRequestConfigBase,
   HttpRequestConfigWithOrigin,
   HttpRequestOptions,
+  HttpMiddlewareContext,
   HttpResponse,
   OriginOptions,
   OriginOptionsInternal,
@@ -86,9 +88,28 @@ export function execute(executeFn: ExecuteHttpRequestFn<HttpResponse>) {
   ): Promise<HttpResponse> {
     const resolvedDestination = await resolveDestination(destination);
     assertHttpDestination(resolvedDestination);
+    const trustedDestinationUrl = resolvedDestination.url;
 
     const destinationRequestConfig =
       await buildHttpRequest(resolvedDestination);
+    // Keep the trusted proxy separate from the mutable request configuration.
+    const destinationProxy = destinationRequestConfig.proxy
+      ? Object.freeze({ ...destinationRequestConfig.proxy })
+      : false;
+    const context: HttpMiddlewareContext = {
+      jwt: destination.jwt,
+      uri: trustedDestinationUrl,
+      destinationProxy,
+      destinationName: resolvedDestination.name ?? undefined,
+      tenantId: getTenantId(destination.jwt)
+    };
+    // Keep the baseline non-reassignable while allowing middleware to change context metadata.
+    Object.defineProperty(context, 'trustedDestination', {
+      value: Object.freeze({
+        url: trustedDestinationUrl,
+        proxy: destinationProxy
+      })
+    });
 
     logCustomHeadersWarning(requestConfig.headers);
     const request = await buildRequestWithMergedHeadersAndQueryParameters(
@@ -98,6 +119,8 @@ export function execute(executeFn: ExecuteHttpRequestFn<HttpResponse>) {
       destination.jwt
     );
 
+    assertSameOrigin(request, trustedDestinationUrl, destinationProxy);
+
     if (options?.fetchCsrfToken) {
       requestConfig.middleware = [...(requestConfig.middleware || []), csrf()];
     }
@@ -105,15 +128,12 @@ export function execute(executeFn: ExecuteHttpRequestFn<HttpResponse>) {
     return executeWithMiddleware(requestConfig.middleware, {
       fnArgument: request,
       fn: (req: HttpRequestConfig) => {
+        // Middleware may change the URL after the initial origin check.
+        assertSameOrigin(req, trustedDestinationUrl, destinationProxy);
         logRequestInformation(request);
         return executeFn(req as HttpRequest);
       },
-      context: {
-        jwt: destination.jwt,
-        uri: resolvedDestination.url,
-        destinationName: resolvedDestination.name ?? undefined,
-        tenantId: getTenantId(destination.jwt)
-      }
+      context
     });
   };
 }

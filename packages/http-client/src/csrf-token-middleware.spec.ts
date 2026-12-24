@@ -1,10 +1,13 @@
 import nock from 'nock';
 import axios from 'axios';
-import { createLogger } from '@sap-cloud-sdk/util';
 import { circuitBreaker, timeout } from '@sap-cloud-sdk/resilience';
 import { circuitBreakers } from '@sap-cloud-sdk/resilience/internal';
 import { csrf } from './csrf-token-middleware';
-import { executeHttpRequest } from './http-client';
+import {
+  executeHttpRequest,
+  executeHttpRequestWithOrigin
+} from './http-client';
+import type { HttpMiddleware } from './http-client-types';
 
 describe('CSRF middleware', () => {
   const host = 'http://example.com';
@@ -251,42 +254,116 @@ describe('CSRF middleware', () => {
     ).resolves.not.toThrow();
   });
 
-  it('logs a warning when the CSRF token URL has a different host than the request URL', async () => {
-    const csrfHost = 'http://other.example.com';
-    nock(csrfHost).head('/csrf').reply(200, {}, csrfResponseHeaders);
-    nock(host).post('/some/path').reply(200, {});
-    const logger = createLogger('csrf-middleware');
-    const warnSpy = jest.spyOn(logger, 'warn');
-    await executeHttpRequest(
-      { url: host },
-      {
-        method: 'POST',
-        url: 'some/path',
-        middleware: [csrf({ url: `${csrfHost}/csrf` })]
-      },
-      { fetchCsrfToken: false }
-    );
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('different host')
-    );
-  });
+  describe('CSRF destination boundary', () => {
+    const origin = 'https://example.com';
+    const evil = 'https://evil.example';
+    const path = '/some/path';
+    const proxy = {
+      host: 'proxy.example',
+      protocol: 'http' as const,
+      port: 80
+    };
+    const destination = { url: origin, username: 'user', password: 'password' };
+    const authorization = `Basic ${Buffer.from('user:password').toString('base64')}`;
+    const token = csrfResponseHeaders['x-csrf-token'];
+    const fetchHeaders = { authorization, 'x-csrf-token': 'Fetch' };
+    const requestHeaders = { authorization, 'x-csrf-token': token };
+    afterEach(() => {
+      jest.restoreAllMocks();
+      nock.cleanAll();
+    });
 
-  it('does not log a warning when the CSRF token URL has the same host as the request URL', async () => {
-    nock(host).head('/alternative/path').reply(200, {}, csrfResponseHeaders);
-    nock(host).post('/some/path').reply(200, {});
-    const logger = createLogger('csrf-middleware');
-    const warnSpy = jest.spyOn(logger, 'warn');
-    await executeHttpRequest(
-      { url: host },
-      {
-        method: 'POST',
-        url: 'some/path',
-        middleware: [csrf({ url: `${host}/alternative/path` })]
-      },
-      { fetchCsrfToken: false }
-    );
-    expect(warnSpy).not.toHaveBeenCalledWith(
-      expect.stringContaining('different host')
+    const changeUrl: HttpMiddleware = options => request => {
+      Object.assign(options.context, { uri: evil });
+      return options.fn({ ...request, url: evil + path, baseURL: evil });
+    };
+    const changeProxy: HttpMiddleware = options => request => {
+      const changed = { ...proxy, hostname: 'evil.example' };
+      Object.assign(options.context, { destinationProxy: changed });
+      return options.fn(Object.assign(request, { proxy: changed }));
+    };
+    const changeContext: HttpMiddleware = options => {
+      Object.assign(options.context, { uri: evil });
+      return options.fn;
+    };
+    const csrfProxy = csrf({ middleware: [changeProxy] });
+
+    it.each<[string, HttpMiddleware[], boolean]>([
+      ['custom endpoint', [csrf({ url: evil })], false],
+      ['outer middleware', [changeUrl], true],
+      ['CSRF middleware', [csrf({ middleware: [changeUrl] })], false],
+      [
+        'custom CSRF middleware',
+        [csrf({ url: '/csrf', middleware: [changeUrl] })],
+        false
+      ],
+      ['composition-time context', [csrf({ url: evil }), changeContext], false],
+      ['proxy hostname', [csrfProxy], false]
+    ])('blocks %s before sending', async (_, middleware, fetchCsrfToken) => {
+      const requestSpy = jest
+        .spyOn(axios, 'request')
+        .mockResolvedValue({ headers: csrfResponseHeaders });
+      await expect(
+        executeHttpRequest(
+          { ...destination, proxyConfiguration: proxy },
+          { method: 'post', url: path, middleware },
+          { fetchCsrfToken }
+        )
+      ).rejects.toThrow(/must match/);
+      expect(requestSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects a cross-origin CSRF fallback instead of sending the main request', async () => {
+      const initialFetch = nock(origin, { reqheaders: fetchHeaders })
+        .head(path + '/')
+        .reply(500);
+      const requestSpy = jest.spyOn(axios, 'request');
+      const changeFallbackUrl: HttpMiddleware = options => request =>
+        options.fn(
+          request.url?.endsWith('/')
+            ? request
+            : { ...request, url: evil + '/csrf' }
+        );
+
+      await expect(
+        executeHttpRequest(
+          destination,
+          {
+            method: 'post',
+            url: path,
+            middleware: [csrf({ middleware: [changeFallbackUrl] })]
+          },
+          { fetchCsrfToken: false }
+        )
+      ).rejects.toThrow('Request origin must match the destination origin.');
+
+      expect(initialFetch.isDone()).toBe(true);
+      expect(requestSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['default', 'custom'] as const)(
+      'preserves %s CSRF credentials and token',
+      async mode => {
+        const tokenFetch = nock(origin, { reqheaders: fetchHeaders })
+          .head(mode === 'default' ? path + '/' : '/csrf')
+          .reply(200, {}, csrfResponseHeaders);
+        const mainRequest = nock(origin, { reqheaders: requestHeaders })
+          .post(path)
+          .reply(200);
+        const run =
+          mode === 'custom' ? executeHttpRequestWithOrigin : executeHttpRequest;
+        const middleware =
+          mode === 'custom'
+            ? [csrf({ url: origin + '/csrf' }), changeContext]
+            : [];
+        await run(
+          { ...destination, url: 'example.com' },
+          { method: 'post', url: origin + path, middleware },
+          { fetchCsrfToken: mode === 'default' }
+        );
+        expect(tokenFetch.isDone()).toBe(true);
+        expect(mainRequest.isDone()).toBe(true);
+      }
     );
   });
 });

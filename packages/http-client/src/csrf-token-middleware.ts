@@ -1,16 +1,15 @@
-import { URL } from 'url';
 import {
   createLogger,
   ErrorWithCause,
   first,
   flatten,
-  isValidUrl,
   pickIgnoreCase,
   pickValueIgnoreCase,
   removeTrailingSlashes
 } from '@sap-cloud-sdk/util';
 import axios, { isAxiosError } from 'axios';
 import { executeWithMiddleware } from '@sap-cloud-sdk/resilience/internal';
+import { assertSameOrigin, RequestOriginError } from './request-origin';
 import type {
   HttpMiddleware,
   HttpMiddlewareContext,
@@ -33,6 +32,10 @@ export interface CsrfMiddlewareOptions {
   method?: Method;
   /**
    * URL used for the token fetching. Default is the resource path without parameters.
+   * The effective URL must have the same scheme, hostname, and effective port as the destination.
+   * For a separate token service, fetch its token using its own destination, provide the token
+   * explicitly, and disable automatic CSRF fetching for the business request.
+   * The business service must accept that token.
    */
   url?: string;
   /**
@@ -131,14 +134,35 @@ async function makeCsrfRequest(
   requestConfig: HttpRequestConfig,
   options: CsrfMiddlewareOptions & { context: HttpMiddlewareContext }
 ): Promise<CsrfHeaderWithCookie | undefined> {
+  const trustedDestination = options.context.trustedDestination;
+  if (!trustedDestination) {
+    throw new RequestOriginError();
+  }
+  assertSameOrigin(
+    requestConfig,
+    trustedDestination.url,
+    trustedDestination.proxy
+  );
+
   try {
     const response = await executeWithMiddleware(options.middleware, {
-      fn: axios.request,
+      fn: request => {
+        // Middleware must not redirect either default or custom CSRF fetching to another origin.
+        assertSameOrigin(
+          request,
+          trustedDestination.url,
+          trustedDestination.proxy
+        );
+        return axios.request(request);
+      },
       fnArgument: requestConfig,
       context: options.context
     });
     return findCsrfHeader(response.headers);
   } catch (error) {
+    if (error instanceof RequestOriginError) {
+      throw error;
+    }
     if (isAxiosError(error) && findCsrfHeader(error.response?.headers)) {
       return findCsrfHeader(error.response?.headers);
     }
@@ -168,19 +192,6 @@ function findCsrfHeader(
   return { 'x-csrf-token': csrfHeader, ...cookieHeader };
 }
 
-function isCrossHost(
-  csrfUrl: string | undefined,
-  requestUrl: string | undefined
-): boolean {
-  if (!csrfUrl || !requestUrl) {
-    return false;
-  }
-  if (!isValidUrl(csrfUrl) || !isValidUrl(requestUrl)) {
-    return false;
-  }
-  return new URL(csrfUrl).hostname !== new URL(requestUrl).hostname;
-}
-
 async function makeCsrfRequests(
   requestConfig: HttpRequestConfig,
   options: CsrfMiddlewareOptions & { context: HttpMiddlewareContext }
@@ -188,13 +199,6 @@ async function makeCsrfRequests(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { data, params, parameterEncoder, ...requestConfigWithoutData } =
     requestConfig;
-
-  // TODO: In v5, make cross-host CSRF token fetching opt-in instead of just warning.
-  if (isCrossHost(options.url, requestConfig.baseURL)) {
-    logger.warn(
-      `The CSRF token fetch URL (${options.url}) has a different host than the request URL (${requestConfig.baseURL}). Sensitive headers will be forwarded to the CSRF token endpoint.`
-    );
-  }
 
   const axiosConfig: HttpRequestConfigWithOrigin = {
     ...requestConfigWithoutData,

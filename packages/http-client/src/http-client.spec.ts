@@ -536,7 +536,8 @@ describe('generic http client', () => {
         destinationName: 'FINAL-DESTINATION',
         jwt: subscriberUserToken,
         tenantId: 'subscriber',
-        uri: 'https://my.system.example.com'
+        uri: 'https://my.system.example.com',
+        destinationProxy: false
       });
     });
 
@@ -857,7 +858,6 @@ sap-client:001`);
 
       const httpsAgentOption = { ca: 'CA' };
       const config: HttpRequestConfig = {
-        baseURL: 'https://www.example.com',
         url: 'api',
         method: 'post',
         httpsAgent: new https.Agent(httpsAgentOption)
@@ -1134,6 +1134,132 @@ sap-client:001`);
     });
   });
 
+  describe('destination request boundary', () => {
+    const origin = httpsDestination.url;
+    const path = '/api/entity';
+    const url = origin + path;
+    const evil = 'https://evil.example';
+    const authorization = 'Basic VVNFUk5BTUU6UEFTU1dPUkQ=';
+    const appendUrl = { allowAbsoluteUrls: false };
+    const proxy = {
+      host: 'proxy.example',
+      protocol: 'http' as const,
+      port: 80
+    };
+    const destination = { ...httpsDestination, proxyConfiguration: proxy };
+    let requestSpy: jest.SpyInstance;
+    beforeEach(() => {
+      requestSpy = jest.spyOn(axios, 'request').mockResolvedValue({});
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+      nock.cleanAll();
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['absolute URL', { url: evil + path }],
+      ['baseURL', { baseURL: evil }],
+      ['scheme', { url: 'http://example.com' + path }],
+      ['port', { url: origin + ':8443' + path }],
+      ['absolute URL flag', { ...appendUrl, url, baseURL: evil }],
+      ['proxy host', { proxy: { ...proxy, host: 'evil.example' } }],
+      ['proxy hostname', { proxy: { ...proxy, hostname: 'evil.example' } }],
+      ['proxy port', { proxy: { ...proxy, port: 8080 } }],
+      ['proxy protocol', { proxy: { ...proxy, protocol: 'https' } }]
+    ])('rejects an unrelated %s before sending', async (_, changes) => {
+      const config = { method: 'get' as const, url: path };
+      Object.assign(config, changes);
+      const response = executeHttpRequest(destination, config);
+      await expect(response).rejects.toThrow(/must match/);
+      expect(requestSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects cross-origin URLs through the with-origin API', async () => {
+      await expect(
+        executeHttpRequestWithOrigin(destination, { method: 'get', url: evil })
+      ).rejects.toThrow(/must match/);
+      expect(requestSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects a proxy without destination approval', async () => {
+      const config = { method: 'get' as const, url: path };
+      Object.assign(config, { proxy });
+      await expect(
+        executeHttpRequest(httpsDestination, config)
+      ).rejects.toThrow(/must match/);
+      expect(requestSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, null])(
+      'rejects proxy: %s before allowing environment proxy discovery',
+      async proxyOverride => {
+        const config = { method: 'get' as const, url: path };
+        Object.assign(config, { proxy: proxyOverride });
+
+        await expect(executeHttpRequest(destination, config)).rejects.toThrow(
+          'Request transport must match the destination configuration.'
+        );
+        expect(requestSpy).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each<[string, Record<string, unknown>]>([
+      ['URL', { url: evil + path }],
+      ['proxy', { proxy: { ...proxy, hostname: 'evil.example' } }]
+    ])('rejects middleware %s and context changes', async (_, changes) => {
+      const middleware: HttpMiddleware = options => request => {
+        Object.assign(options.context, { uri: evil });
+        if (changes.proxy) {
+          Object.assign(request.proxy || {}, changes.proxy);
+        } else {
+          Object.assign(request, changes);
+        }
+        return options.fn(request);
+      };
+      await expect(
+        executeHttpRequest(destination, {
+          method: 'get',
+          url: path,
+          middleware: [middleware]
+        })
+      ).rejects.toThrow(/must match/);
+      expect(requestSpy).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, unknown]>([
+      ['disabled proxy', false],
+      [
+        'equivalent proxy',
+        { host: 'unused', hostname: proxy.host, protocol: 'http:' }
+      ]
+    ])('preserves credentials with %s', async (_, expectedProxy) => {
+      const config = { method: 'get' as const, url: path };
+      Object.assign(config, { proxy: expectedProxy });
+      await executeHttpRequest(destination, config);
+      expect(requestSpy.mock.calls[0][0]).toMatchObject({
+        proxy: expectedProxy,
+        headers: { authorization }
+      });
+    });
+
+    it.each<[string, Record<string, unknown>, string, string]>([
+      ['absolute URL', { url }, origin, path],
+      ['HTTPS default', { url: origin + ':443' + path }, 'example.com', path],
+      ['resolved target', { baseURL: evil, url }, origin, path],
+      ['appended URL', { ...appendUrl, url: evil }, origin, '/' + evil]
+    ])('allows %s', async (_, changes, destinationUrl, expectedPath) => {
+      requestSpy.mockRestore();
+      const scope = nock(origin, { reqheaders: { authorization } })
+        .get(expectedPath)
+        .reply(200);
+      await executeHttpRequest(
+        { ...httpsDestination, url: destinationUrl },
+        { method: 'get', url: path, ...changes }
+      );
+      expect(scope.isDone()).toBe(true);
+    });
+  });
+
   describe('executeHttpRequestWithOrigin', () => {
     afterEach(() => {
       jest.restoreAllMocks();
@@ -1179,8 +1305,8 @@ If the parameters from multiple origins use the same key, the priority is 1. Cus
       );
     });
 
-    it('also works also in more complex cases', async () => {
-      nock('https://custom.example.com', {
+    it('supports same-origin baseURL overrides with custom headers and data', async () => {
+      nock('https://example.com', {
         reqheaders: {
           'content-type': 'application/json',
           accept: 'application/json',
@@ -1189,7 +1315,7 @@ If the parameters from multiple origins use the same key, the priority is 1. Cus
           'sap-client': '001'
         }
       })
-        .post('/api/entity', {
+        .post('/v2/api/entity', {
           a: 1,
           b: 2,
           c: 3
@@ -1197,7 +1323,7 @@ If the parameters from multiple origins use the same key, the priority is 1. Cus
         .reply(200);
 
       const config: HttpRequestConfigWithOrigin = {
-        baseURL: 'https://custom.example.com',
+        baseURL: 'https://example.com/v2',
         method: 'POST',
         url: '/api/entity',
         headers: {

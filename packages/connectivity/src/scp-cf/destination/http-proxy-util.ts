@@ -61,7 +61,7 @@ function getProxyStrategyFromProxyEnvValue(
     return 'no-proxy';
   }
 
-  if (getNoProxyEnvValue().includes(destinationUrl)) {
+  if (isInNoProxyList(destinationUrl, getNoProxyEnvValue())) {
     logger.debug(
       `Destination URL ${destinationUrl} is in no_proxy list: ${getNoProxyEnvValue()} - no proxy used.`
     );
@@ -96,13 +96,58 @@ function getNoProxyEnvValue(): string[] {
     return [];
   }
 
-  const split = noProxyEnv.split(',').map(s => s.trim());
-  if (split.find(s => s.includes('*'))) {
-    logger.warn(
-      `The no_proxy env contains a wildcard ${noProxyEnv}, which is currently not supported`
-    );
+  return noProxyEnv
+    .split(',')
+    .map(s => s.trim())
+    .filter(s => s.length);
+}
+
+function parseNoProxyEntry(
+  entry: string
+): { hostname: string; port?: number } | undefined {
+  try {
+    const url = new URL(getOriginalProtocol(entry) ? entry : `http://${entry}`);
+    return {
+      hostname: url.hostname,
+      ...(url.port && { port: parseInt(url.port) })
+    };
+  } catch {
+    return undefined;
   }
-  return split;
+}
+
+/**
+ * Checks whether a destination URL matches an entry of the `no_proxy` list.
+ * Entries can be `*`, a host name with an optional port, a domain (`.example.com`, `*.example.com` or `example.com`), which also matches its subdomains, or a URL.
+ * @param destinationUrl - URL of the destination.
+ * @param noProxyEntries - Entries of the `no_proxy` environment variable.
+ * @returns `true` if no proxy should be used for the destination URL.
+ * @internal
+ */
+export function isInNoProxyList(
+  destinationUrl: string,
+  noProxyEntries: string[]
+): boolean {
+  let destination: URL;
+  try {
+    destination = new URL(sanitizeUrl(destinationUrl));
+  } catch {
+    return noProxyEntries.includes(destinationUrl);
+  }
+  const hostname = destination.hostname.toLowerCase();
+  const port = getPort(destination);
+
+  return noProxyEntries.some(entry => {
+    if (entry === '*' || entry === destinationUrl) {
+      return true;
+    }
+    const parsed = parseNoProxyEntry(entry.replace(/^\*?\./, ''));
+    if (!parsed || (parsed.port && parsed.port !== port)) {
+      return false;
+    }
+    const domain = parsed.hostname.toLowerCase();
+    return hostname === domain || hostname.endsWith(`.${domain}`);
+  });
 }
 
 function getPort(url: URL): number {

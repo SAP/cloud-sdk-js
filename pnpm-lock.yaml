@@ -80,8 +80,8 @@ importers:
         specifier: npm:typescript@7.0.2
         version: typescript@7.0.2
       axios:
-        specifier: 1.21.0
-        version: 1.21.0
+        specifier: 1.22.0
+        version: 1.22.0
       eslint:
         specifier: 10.13.0
         version: 10.13.0(jiti@2.7.0)
@@ -351,7 +351,7 @@ importers:
         version: 1.3.3
       axios:
         specifier: ^1.15.0
-        version: 1.21.0
+        version: 1.22.0
       jks-js:
         specifier: ^1.1.6
         version: 1.1.7
@@ -528,7 +528,7 @@ importers:
         version: link:../util
       axios:
         specifier: ^1.15.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@sap-cloud-sdk/test-util-internal':
         specifier: workspace:^
@@ -673,7 +673,7 @@ importers:
         version: link:../util
       axios:
         specifier: ^1.15.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@sap-cloud-sdk/test-util-internal':
         specifier: workspace:^
@@ -744,7 +744,7 @@ importers:
         version: 1.3.3
       axios:
         specifier: ^1.15.0
-        version: 1.21.0
+        version: 1.22.0
       opossum:
         specifier: ^10.0.0
         version: 10.0.0
@@ -810,7 +810,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.15.0
-        version: 1.21.0
+        version: 1.22.0
       logform:
         specifier: ^2.7.0
         version: 2.7.0
@@ -888,8 +888,8 @@ importers:
         specifier: 10.1.2
         version: 10.1.2
       axios:
-        specifier: 1.21.0
-        version: 1.21.0
+        specifier: 1.22.0
+        version: 1.22.0
       bignumber.js:
         specifier: 11.1.5
         version: 11.1.5
@@ -949,7 +949,7 @@ importers:
         version: 4.15.0
       axios:
         specifier: ^1.15.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@jest/globals':
         specifier: 30.5.2
@@ -3253,8 +3253,8 @@ packages:
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
 
-  axios@1.21.0:
-    resolution: {integrity: sha512-YCzXMB53Q9PZBsh7yN7wtapit4WepwcHS2fP8QhGsBxSz5YtgYobV7GGlWlAJi+RxfU77GQTQi2DSLUma42EYA==}
+  axios@1.22.0:
+    resolution: {integrity: sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g==}
 
   babel-jest@30.5.2:
     resolution: {integrity: sha512-ES8WeJ2fNWPEDunyAtUfJ12nHyaWUloCHdkfK2oW5uSoQSUmjNKdWiGaXJITJwvFEWoD/evHEg/QoCXAvLaQqQ==}
@@ -5135,10 +5135,6 @@ packages:
   proxy-addr@2.0.8:
     resolution: {integrity: sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==}
     engines: {node: '>= 0.10'}
-
-  proxy-from-env@2.1.0:
-    resolution: {integrity: sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==}
-    engines: {node: '>=10'}
 
   punycode.js@2.3.1:
     resolution: {integrity: sha512-uxFIHU0YlHYhDQtV4R9J6a52SLx28BCjT+4ieh7IGbgwVJWO+km431c4yRlREUAsAmt/uMjQUyQHNEPf0M39CA==}
@@ -7935,12 +7931,11 @@ snapshots:
 
   asynckit@0.4.0: {}
 
-  axios@1.21.0:
+  axios@1.22.0:
     dependencies:
       follow-redirects: 1.16.3(debug@4.3.7)
       form-data: 4.0.7
       https-proxy-agent: 5.0.1
-      proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -10194,8 +10189,6 @@ snapshots:
     dependencies:
       forwarded: 0.2.0
       ipaddr.js: 1.9.1
-
-  proxy-from-env@2.1.0: {}
 
   punycode.js@2.3.1: {}
 

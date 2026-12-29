@@ -3,6 +3,7 @@ import {
   createLogger,
   first,
   flatten,
+  isErrorWithCause,
   isValidUrl,
   pickIgnoreCase,
   pickValueIgnoreCase,
@@ -152,11 +153,16 @@ function removeQuery(url: string | undefined): string | undefined {
   return url?.split('?')[0];
 }
 
-function getFailureReason(error: unknown): string {
-  if (isAxiosError(error) && error.response) {
-    return `Response status: ${error.response.status}.`;
+// Never returns the error message, because it can contain sensitive data, e.g. the destination URL in timeout errors.
+function getFailureReason(error: any): string {
+  const cause = isErrorWithCause(error) ? error.rootCause : error;
+  if (isAxiosError(cause) && cause.response) {
+    return `Response status: ${cause.response.status}.`;
   }
-  return `Error: ${(error as Error)?.message}`;
+  if (cause?.code) {
+    return `Error code: ${cause.code}.`;
+  }
+  return 'The request failed without a response, e.g. due to a timeout or network error.';
 }
 
 function findCsrfHeader(

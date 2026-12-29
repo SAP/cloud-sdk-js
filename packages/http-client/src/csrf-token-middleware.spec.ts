@@ -1,7 +1,7 @@
 import nock from 'nock';
 import axios from 'axios';
 import { createLogger } from '@sap-cloud-sdk/util';
-import { circuitBreaker, timeout } from '@sap-cloud-sdk/resilience';
+import { circuitBreaker, retry, timeout } from '@sap-cloud-sdk/resilience';
 import { circuitBreakers } from '@sap-cloud-sdk/resilience/internal';
 import { csrf } from './csrf-token-middleware';
 import { executeHttpRequest } from './http-client';
@@ -301,10 +301,51 @@ describe('CSRF middleware', () => {
     });
   });
 
-  it('logs the error message if the CSRF token request fails without a response', async () => {
-    nock(host).head('/some/path/').delay(1000).reply(200, {});
-    nock(host).head('/some/path').delay(1000).reply(200, {});
-    nock(host).post('/some/path').reply(200, {});
+  it('does not log the destination URL if the CSRF token request times out', async () => {
+    nock(host).head(/.*/).times(2).delay(1000).reply(200, {});
+    nock(host).post(/.*/).reply(200, {});
+    const logger = createLogger('csrf-middleware');
+    const warnSpy = jest.spyOn(logger, 'warn');
+    await executeHttpRequest(
+      { url: `${host}?apiKey=secretKey` },
+      {
+        method: 'POST',
+        url: 'some/path',
+        middleware: [csrf({ middleware: [timeout(100)] })]
+      },
+      { fetchCsrfToken: false }
+    );
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      'Failed to get CSRF token with HEAD request to URL: some/path. The request failed without a response, e.g. due to a timeout or network error.'
+    );
+    expect(warnSpy.mock.calls.flat().join()).not.toContain('secret');
+  });
+
+  it('logs the error code if the CSRF token request fails without a response', async () => {
+    nock(host)
+      .head(/.*/)
+      .times(2)
+      .replyWithError(
+        Object.assign(new Error('secretMessage'), { code: 'ECONNREFUSED' })
+      );
+    nock(host).post(/.*/).reply(200, {});
+    const logger = createLogger('csrf-middleware');
+    const warnSpy = jest.spyOn(logger, 'warn');
+    await executeHttpRequest(
+      { url: host },
+      { method: 'POST', url: 'some/path' }
+    );
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      'Failed to get CSRF token with HEAD request to URL: some/path. Error code: ECONNREFUSED.'
+    );
+    expect(warnSpy.mock.calls.flat().join()).not.toContain('secret');
+  });
+
+  it('logs the response status if the CSRF token request fails with a retry middleware', async () => {
+    nock(host).head(/.*/).times(2).reply(403, {});
+    nock(host).post(/.*/).reply(200, {});
     const logger = createLogger('csrf-middleware');
     const warnSpy = jest.spyOn(logger, 'warn');
     await executeHttpRequest(
@@ -312,13 +353,13 @@ describe('CSRF middleware', () => {
       {
         method: 'POST',
         url: 'some/path',
-        middleware: [csrf({ middleware: [timeout(500)] })]
+        middleware: [csrf({ middleware: [retry(1)] })]
       },
       { fetchCsrfToken: false }
     );
 
     expect(warnSpy).toHaveBeenCalledWith(
-      'Failed to get CSRF token with HEAD request to URL: some/path. Error: Request to URL: http://example.com ran into a timeout after 500ms.'
+      'Failed to get CSRF token with HEAD request to URL: some/path. Response status: 403.'
     );
   });
 

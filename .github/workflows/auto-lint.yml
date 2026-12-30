@@ -9,7 +9,6 @@ jobs:
   linting:
     permissions:
       contents: read
-      id-token: write
     if: github.event.pull_request.user.type != 'Bot' && github.repository == github.event.pull_request.head.repo.full_name
     runs-on: ubuntu-latest
     steps:
@@ -17,6 +16,7 @@ jobs:
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.CLOUD_SDK_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.CLOUD_SDK_BOT_PRIVATE_KEY }}
           owner: SAP
           repositories: cloud-sdk-js
           permission-contents: write

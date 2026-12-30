@@ -29,6 +29,8 @@ jobs:
       contents: read
       id-token: write
     uses: $/.github/workflows/release.yml
+    secrets:
+      CLOUD_SDK_BOT_PRIVATE_KEY: ${{ secrets.CLOUD_SDK_BOT_PRIVATE_KEY }}
 
   delegate_to_canary_job:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}

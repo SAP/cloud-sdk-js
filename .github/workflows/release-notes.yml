@@ -1,0 +1,85 @@
+name: release-notes
+
+# Triggered by release.yml after a stable release (or manually).
+# Runs on workflow_dispatch from main, so the OIDC token's ref/workflow_ref claims
+# match the GitHub App's workload federation policy.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  update-release-notes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CLOUD_SDK_BOT_CLIENT_ID }}
+          owner: SAP
+          repositories: cloud-sdk
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Get bot identity
+        id: bot-identity
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          echo "name=${APP_SLUG}[bot]" >> "$GITHUB_OUTPUT"
+          echo "email=${user_id}+${APP_SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/setup
+        with:
+          ref: 'main'
+          persist-credentials: true
+          package-manager-cache: false
+      - name: Checkout Docs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SAP/cloud-sdk
+          token: ${{ steps.app-token.outputs.token }}
+          fetch-depth: 0 # otherwise, there would be errors pushing refs to the destination repository.
+          path: ./cloud-sdk
+          persist-credentials: true
+      - name: Fetch full commit history (blobless)
+        run: git fetch --filter=blob:none --unshallow
+      - name: Update release notes
+        run: |
+          node scripts/add-changelog.ts
+      - name: Open PR
+        working-directory: cloud-sdk
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GIT_AUTHOR_NAME: ${{ steps.bot-identity.outputs.name }}
+          GIT_AUTHOR_EMAIL: ${{ steps.bot-identity.outputs.email }}
+          GIT_COMMITTER_NAME: ${{ steps.bot-identity.outputs.name }}
+          GIT_COMMITTER_EMAIL: ${{ steps.bot-identity.outputs.email }}
+        # Safe to rerun (manual re-dispatch or a run that died halfway):
+        # the branch is per version, add-changelog.ts skips versions that are already
+        # in the release notes, the push overwrites a leftover branch from a previous
+        # run and a PR is only created if none is open.
+        run: |
+          version=$(jq -r .version ../package.json)
+          branch="update-release-notes-v${version}"
+
+          if git diff --quiet; then
+            echo "Release notes for v${version} are already up to date, nothing to do."
+            exit 0
+          fi
+
+          git checkout -b "$branch"
+          git commit -m "update release notes for v${version}" -a
+          git push --force-with-lease -u origin "$branch"
+
+          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            echo "PR for $branch already exists."
+          else
+            gh pr create --head "$branch" \
+              --title "Update JS Release Notes for v${version}" \
+              --body "Auto-created by update release notes workflow."
+          fi

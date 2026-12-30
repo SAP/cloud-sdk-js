@@ -141,6 +141,23 @@ describe('tsToEdm()', () => {
     );
   });
 
+  it('should convert Temporal ZonedDateTime with a non-UTC time zone to the same instant in UTC', () => {
+    expect(
+      serializeZonedDateTimeToDateTimeOffset(
+        Temporal.ZonedDateTime.from(
+          '2020-05-13T16:14:23.5+02:00[Europe/Berlin]'
+        )
+      )
+    ).toBe('2020-05-13T14:14:23.500Z');
+    expect(
+      serializeZonedDateTimeToDateTimeOffset(
+        Temporal.ZonedDateTime.from(
+          '2020-05-13T20:14-07:00[America/Los_Angeles]'
+        )
+      )
+    ).toBe('2020-05-14T03:14:00.000Z');
+  });
+
   it('should convert Temporal Duration to Edm.Duration', () => {
     expect(
       serializeDurationToDuration(

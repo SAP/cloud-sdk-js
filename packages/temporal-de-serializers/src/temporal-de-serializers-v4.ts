@@ -76,13 +76,8 @@ export function deserializeDateTimeOffsetToTemporal(
 export function serializeZonedDateTimeToDateTimeOffset(
   value: Temporal.ZonedDateTime
 ): string {
-  return (
-    value.toString({
-      fractionalSecondDigits: 3,
-      timeZoneName: 'never',
-      offset: 'never'
-    }) + 'Z'
-  );
+  // `Instant.toString()` converts to UTC and adds the 'Z' suffix.
+  return value.toInstant().toString({ fractionalSecondDigits: 3 });
 }
 
 /**

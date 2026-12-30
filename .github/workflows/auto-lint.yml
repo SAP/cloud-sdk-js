@@ -1,7 +1,10 @@
 name: auto-lint-fix
 
 on:
-  pull_request: ~
+  # pull_request_target runs the workflow from the base branch, so the OIDC token's
+  # ref/workflow_ref claims match the GitHub App's workload federation policy (main).
+  # The job is restricted to non-bot PRs from branches of this repository.
+  pull_request_target: ~
 
 permissions: {}
 
@@ -34,6 +37,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: true
+          allow-unsafe-pr-checkout: true
       - name: Run Lint
         run: pnpm run lint:fix
       - name: Commit Changes if needed

@@ -105,11 +105,19 @@ async function isVersioned(majorVersion: string): Promise<boolean> {
 }
 
 async function addCurrentChangelog(): Promise<void> {
-  const changelog = await getChangelogWithVersion();
+  const version = await getPackageVersion();
   const releaseNotesFilePath = await getReleaseNotesFilePath();
   const releaseNotes = await readFile(releaseNotesFilePath, {
     encoding: 'utf8'
   });
+  // Keep reruns idempotent: do not add the same version twice.
+  if (releaseNotes.includes(`\n## ${version} [Core Modules]`)) {
+    console.log(
+      `Release notes for ${version} already exist in ${releaseNotesFilePath}, skipping.`
+    );
+    return;
+  }
+  const changelog = await getChangelogWithVersion(version);
   let releaseNotesArray = releaseNotes.split(
     `<!-- This line is used for our release notes automation -->\n`
   );

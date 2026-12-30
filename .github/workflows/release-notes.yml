@@ -59,11 +59,27 @@ jobs:
           GIT_AUTHOR_EMAIL: ${{ steps.bot-identity.outputs.email }}
           GIT_COMMITTER_NAME: ${{ steps.bot-identity.outputs.name }}
           GIT_COMMITTER_EMAIL: ${{ steps.bot-identity.outputs.email }}
+        # Safe to rerun (manual re-dispatch or a run that died halfway):
+        # the branch is per version, add-changelog.ts skips versions that are already
+        # in the release notes, the push overwrites a leftover branch from a previous
+        # run and a PR is only created if none is open.
         run: |
-          git checkout -b "update-release-notes"
-          git commit -m "update release notes" -a
-          git push -u origin update-release-notes
+          version=$(jq -r .version ../package.json)
+          branch="update-release-notes-v${version}"
 
-          PR_BODY="Auto-created by update release notes workflow."
-          PR_TITLE="Update JS Release Notes"
-          gh pr create --head "update-release-notes" --title "${PR_TITLE}" --body "${PR_BODY}"
+          if git diff --quiet; then
+            echo "Release notes for v${version} are already up to date, nothing to do."
+            exit 0
+          fi
+
+          git checkout -b "$branch"
+          git commit -m "update release notes for v${version}" -a
+          git push --force-with-lease -u origin "$branch"
+
+          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            echo "PR for $branch already exists."
+          else
+            gh pr create --head "$branch" \
+              --title "Update JS Release Notes for v${version}" \
+              --body "Auto-created by update release notes workflow."
+          fi

@@ -14,14 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     outputs:
       version: ${{ steps.bump.outputs.version }}
     steps:
       - id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.CLOUD_SDK_BOT_APP_ID }}
-          private-key: ${{ secrets.CLOUD_SDK_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.CLOUD_SDK_BOT_CLIENT_ID }}
           owner: SAP
           repositories: cloud-sdk-js
           permission-contents: write
@@ -70,9 +70,7 @@ jobs:
     needs: [bump]
     permissions:
       contents: read
+      id-token: write
     uses: $/.github/workflows/api-docs.yml
-    secrets:
-      CLOUD_SDK_BOT_APP_ID: ${{ secrets.CLOUD_SDK_BOT_APP_ID }}
-      CLOUD_SDK_BOT_PRIVATE_KEY: ${{ secrets.CLOUD_SDK_BOT_PRIVATE_KEY }}
     with:
       version: v${{ needs.bump.outputs.version }}

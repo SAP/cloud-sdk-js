@@ -7,11 +7,6 @@ on:
         description: 'Version to generate docs for'
         required: true
         type: string
-    secrets:
-      CLOUD_SDK_BOT_APP_ID:
-        required: true
-      CLOUD_SDK_BOT_PRIVATE_KEY:
-        required: true
   workflow_dispatch:
     inputs:
       version:
@@ -25,6 +20,7 @@ jobs:
   generate-and-push-docs:
     permissions:
       contents: read
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - uses: $/.github/actions/setup
@@ -35,10 +31,9 @@ jobs:
           pnpm run doc
 
       - id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.CLOUD_SDK_BOT_APP_ID }}
-          private-key: ${{ secrets.CLOUD_SDK_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.CLOUD_SDK_BOT_CLIENT_ID }}
           owner: SAP
           repositories: cloud-sdk
           permission-contents: write

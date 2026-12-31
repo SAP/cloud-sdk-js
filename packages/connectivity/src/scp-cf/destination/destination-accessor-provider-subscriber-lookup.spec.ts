@@ -399,6 +399,27 @@ describe('call getAllDestinations with and without subscriber token', () => {
     expect(allDestinations).toEqual([parsedProviderDestination]);
   });
 
+  it('requests labels for both scopes and caches metadata separately', async () => {
+    mockGetAllProvider();
+    const plain = await getAllDestinationsFromDestinationService();
+    const labels = [{ name: 'IntegrationCell.Include', value: 'true' }];
+    const options = { includeMetadata: ['labels'] as const };
+    nock(destinationServiceUri)
+      .get('/destination-configuration/v1/instanceDestinations')
+      .query({ $includeMetadata: 'labels' })
+      .reply(200, [])
+      .get('/destination-configuration/v1/subaccountDestinations')
+      .query({ $includeMetadata: 'labels' })
+      .reply(200, [{ ...providerDestination, $metadata: { labels } }]);
+
+    const enriched = await getAllDestinationsFromDestinationService(options);
+    expect(enriched[0].$metadata?.labels).toEqual(labels);
+    expect(await getAllDestinationsFromDestinationService(options)).toEqual(
+      enriched
+    );
+    expect(await getAllDestinationsFromDestinationService()).toEqual(plain);
+  });
+
   it('should return an empty array if no destination are present', async () => {
     mockGetAllSubscriber(true);
     mockGetAllProvider(true);

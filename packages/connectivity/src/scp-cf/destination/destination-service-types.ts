@@ -17,6 +17,14 @@ export interface Destination {
   name?: string | null;
 
   /**
+   * Metadata returned when listing destinations with the includeMetadata option.
+   */
+  $metadata?: {
+    /** Labels assigned to the destination. */
+    labels?: { name: string; value: string }[];
+  };
+
+  /**
    * Base URL for calls to this destination.
    * The URL has to define the protocol, like `http://` or `https://`, and a host.
    * The path for requests against this destination will be appended to the path defined in the URL as a new path segment.

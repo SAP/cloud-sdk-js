@@ -422,6 +422,7 @@ export function isDestinationJson(
 const configMapping: Record<string, keyof Destination> = {
   URL: 'url',
   Name: 'name',
+  $metadata: '$metadata',
   User: 'username',
   Password: 'password',
   ProxyType: 'proxyType',

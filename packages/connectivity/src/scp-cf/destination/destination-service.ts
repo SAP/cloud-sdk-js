@@ -15,6 +15,7 @@ import { parseCertificate, parseDestination } from './destination';
 import { destinationServiceCache } from './destination-service-cache';
 import type { DestinationConfiguration, DestinationJson } from './destination';
 import type {
+  AllDestinationOptions,
   DestinationFetchOptions,
   DestinationsByType
 } from './destination-accessor-types';
@@ -30,7 +31,10 @@ const logger = createLogger({
   messageContext: 'destination-service'
 });
 
-type DestinationsServiceOptions = Pick<DestinationFetchOptions, 'useCache'>;
+type DestinationsServiceOptions = Pick<
+  AllDestinationOptions,
+  'useCache' | 'includeMetadata'
+>;
 type DestinationServiceOptions = Pick<
   DestinationFetchOptions,
   'destinationName' | 'retry'
@@ -51,9 +55,12 @@ export async function fetchDestinations(
   type: 'instance' | 'subaccount',
   options?: DestinationsServiceOptions
 ): Promise<Destination[]> {
+  const query = options?.includeMetadata?.includes('labels')
+    ? '?$includeMetadata=labels'
+    : '';
   const targetUri = `${removeTrailingSlashes(
     destinationServiceUri
-  )}/destination-configuration/v1/${type}Destinations`;
+  )}/destination-configuration/v1/${type}Destinations${query}`;
 
   if (options?.useCache) {
     const destinationsFromCache =

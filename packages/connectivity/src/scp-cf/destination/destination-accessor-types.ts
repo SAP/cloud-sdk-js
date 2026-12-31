@@ -133,4 +133,9 @@ export type DestinationWithoutToken = Omit<Destination, 'authTokens'>;
 export type AllDestinationOptions = Omit<
   DestinationOptions,
   'selectionStrategy' | 'isolationStrategy'
->;
+> & {
+  /**
+   * Metadata to include for each destination in the list.
+   */
+  includeMetadata?: readonly 'labels'[];
+};

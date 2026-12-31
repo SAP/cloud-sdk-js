@@ -1,9 +1,9 @@
 import { URL } from 'url';
 import {
   createLogger,
-  ErrorWithCause,
   first,
   flatten,
+  isErrorWithCause,
   isValidUrl,
   pickIgnoreCase,
   pickValueIgnoreCase,
@@ -142,13 +142,27 @@ async function makeCsrfRequest(
     if (isAxiosError(error) && findCsrfHeader(error.response?.headers)) {
       return findCsrfHeader(error.response?.headers);
     }
+    // Do not log the error itself: an axios error contains the request config, including authorization headers.
     logger.warn(
-      new ErrorWithCause(
-        `Failed to get CSRF token from  URL: ${requestConfig.url}.`,
-        error as Error
-      )
+      `Failed to get CSRF token with ${requestConfig.method.toUpperCase()} request to URL: ${removeQuery(requestConfig.url)}. ${getFailureReason(error)}`
     );
   }
+}
+
+function removeQuery(url: string | undefined): string | undefined {
+  return url?.split('?')[0];
+}
+
+// Never returns the error message, because it can contain sensitive data, e.g. the destination URL in timeout errors.
+function getFailureReason(error: any): string {
+  const cause = isErrorWithCause(error) ? error.rootCause : error;
+  if (isAxiosError(cause) && cause.response) {
+    return `Response status: ${cause.response.status}.`;
+  }
+  if (cause?.code) {
+    return `Error code: ${cause.code}.`;
+  }
+  return 'The request failed without a response, e.g. due to a timeout or network error.';
 }
 
 function findCsrfHeader(

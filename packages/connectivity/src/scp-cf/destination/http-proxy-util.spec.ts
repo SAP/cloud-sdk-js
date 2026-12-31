@@ -70,6 +70,43 @@ describe('proxy-util', () => {
     expect(proxyStrategy(httpsDestination)).toBe('no-proxy');
   });
 
+  describe('NO_PROXY entries', () => {
+    const destination = {
+      name: 'destination',
+      url: 'https://api.my.system.com/sap/opu/odata/sap/API_BUSINESS_PARTNER'
+    };
+
+    beforeEach(() => {
+      process.env['https_proxy'] = 'https://some.proxy.com:4711';
+    });
+
+    it.each([
+      'api.my.system.com',
+      'API.my.system.com',
+      'api.my.system.com:443',
+      '.my.system.com',
+      'my.system.com',
+      '*.my.system.com',
+      '*',
+      'https://api.my.system.com',
+      'other.com, api.my.system.com'
+    ])('should use no proxy for NO_PROXY="%s"', noProxy => {
+      process.env['no_proxy'] = noProxy;
+      expect(proxyStrategy(destination)).toBe('no-proxy');
+    });
+
+    it.each([
+      'other.com',
+      'system.com.other.com',
+      'pi.my.system.com',
+      'api.my.system.com:8443',
+      '*.other.com'
+    ])('should use the proxy for NO_PROXY="%s"', noProxy => {
+      process.env['no_proxy'] = noProxy;
+      expect(proxyStrategy(destination)).toBe('internet');
+    });
+  });
+
   it('should use internet proxy if an env variable is set.', () => {
     expect(proxyStrategy(httpsDestination)).toBe('no-proxy');
     expect(proxyStrategy(httpDestination)).toBe('no-proxy');
